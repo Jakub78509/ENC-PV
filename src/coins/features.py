@@ -24,14 +24,76 @@ def _ring_mask(shape, x, y, r, inner, outer):
     return mask > 0
 
 
-def diameter_px(coin):
+def _dense_outline(contour):
+    """Body obrysu po jednom pixelu (konvexní obal má body jen v rozích, tětiva by měla jen dva)."""
+    x, y, w, h = cv2.boundingRect(contour)
+    canvas = np.zeros((h + 2, w + 2), np.uint8)
+    cv2.drawContours(canvas, [contour - [x - 1, y - 1]], -1, 255, -1)
+    found, _ = cv2.findContours(canvas, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    return max(found, key=len).reshape(-1, 2).astype(float) + [x - 1, y - 1]
+
+
+def _circle_lsq(p):
+    """Kružnice nejmenšími čtverci (Kåsa): x² + y² = 2ax + 2by + c."""
+    A = np.column_stack([2 * p[:, 0], 2 * p[:, 1], np.ones(len(p))])
+    (a, b, c), *_ = np.linalg.lstsq(A, (p ** 2).sum(axis=1), rcond=None)
+    return a, b, np.sqrt(max(c + a * a + b * b, 0.0))
+
+
+def arc_circle(contour, tol=2.0, iters=80, seed=0):
+    """Kružnice proložená nejdelším kusem obrysu, který kružnici odpovídá (RANSAC).
+
+    Vrací (cx, cy, r, podíl bodů obrysu na kružnici, pokrytý úhel 0–1, největší zanoření obrysu
+    dovnitř kružnice v px). Tětiva (stín nebo odlesk minci ukrojí) i výběžek (kus sousední mince)
+    jsou odlehlé body; tětiva leží uvnitř kružnice, výběžek vně.
+    """
+    p = _dense_outline(contour)
+    if len(p) < 10:
+        return None
+    rng = np.random.default_rng(seed)
+    best, best_in = None, None
+    for _ in range(iters):
+        s = p[rng.choice(len(p), 3, replace=False)]
+        (x1, y1), (x2, y2), (x3, y3) = s
+        d = 2 * (x1 * (y2 - y3) + x2 * (y3 - y1) + x3 * (y1 - y2))
+        if abs(d) < 1e-6:
+            continue
+        ux = ((x1**2 + y1**2) * (y2 - y3) + (x2**2 + y2**2) * (y3 - y1) + (x3**2 + y3**2) * (y1 - y2)) / d
+        uy = ((x1**2 + y1**2) * (x3 - x2) + (x2**2 + y2**2) * (x1 - x3) + (x3**2 + y3**2) * (x2 - x1)) / d
+        r = np.hypot(x1 - ux, y1 - uy)
+        inl = np.abs(np.hypot(p[:, 0] - ux, p[:, 1] - uy) - r) < tol
+        if best_in is None or inl.sum() > best_in.sum():
+            best, best_in = (ux, uy, r), inl
+    if best is None or best_in.sum() < 10:
+        return None
+    cx, cy, r = _circle_lsq(p[best_in])
+    angles = np.arctan2(p[best_in, 1] - cy, p[best_in, 0] - cx)
+    coverage = len(np.unique(((angles + np.pi) / (2 * np.pi) * 36).astype(int) % 36)) / 36
+    depth_in = float(r - np.hypot(p[:, 0] - cx, p[:, 1] - cy).min())
+    return cx, cy, r, best_in.mean(), coverage, depth_in
+
+
+def diameter_px(coin, min_cut_px=10, min_coverage=0.45):
     """Průměr = menší osa elipsy proložené konturou.
 
     Je méně citlivá na výběžky (stín, kus sousední mince po watershedu) než opsaná
     kružnice: rozptyl chyby u dotýkajících se mincí 0,28 mm místo 0,89 mm.
+
+    Ukrojená mince (stín nebo odlesk splyne s podložkou, obal má rovnou tětivu) má ale
+    elipsu menší o 1,5–11 mm. Když obrys zajde dovnitř kružnice proložené zachovalým obloukem
+    aspoň o min_cut_px (10 px ≈ 2 mm při 4,876 px/mm; neporušené mince v datasetu nejvýš
+    0,85 mm), bereme průměr té kružnice. Oblouk musí pokrýt aspoň min_coverage z celého kruhu.
+    Neporušené mince mají průměr beze změny, takže platí i klasifikátor naučený na starých
+    příznacích. Výběžky ven (kus sousední mince) necháváme na elipse – oblouk tam pomáhal jen někdy.
     """
     (_, _), (a, b), _ = cv2.fitEllipse(coin["contour"])
-    return min(a, b)
+    d = min(a, b)
+    fit = arc_circle(coin["contour"])
+    if fit is not None:
+        _, _, r, _, coverage, depth_in = fit
+        if depth_in >= min_cut_px and coverage >= min_coverage and 2 * r > d:
+            return 2 * r
+    return d
 
 
 def coin_features(img_rgb, coin, px_per_mm):
