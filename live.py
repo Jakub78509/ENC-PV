@@ -38,12 +38,27 @@ def parse_args():
     return p.parse_args()
 
 
+def read_frame(cap, is_camera, timeout=5.0):
+    """Další snímek. Kamera (hlavně iPhone přes Continuity Camera) po otevření chvíli vrací
+    prázdné snímky, než se rozběhne, proto to u kamery zkoušíme až `timeout` sekund."""
+    ok, frame = cap.read()
+    if ok or not is_camera:
+        return ok, frame
+    deadline = time.perf_counter() + timeout
+    while time.perf_counter() < deadline:
+        time.sleep(0.05)
+        ok, frame = cap.read()
+        if ok:
+            return ok, frame
+    return False, None
+
+
 def list_cameras(n=5):
     for i in range(n):
         cap = cv2.VideoCapture(i)
-        ok, frame = cap.read()
-        if ok:
-            print(f"kamera {i}: {frame.shape[1]}×{frame.shape[0]}")
+        if cap.isOpened():
+            ok, frame = read_frame(cap, is_camera=True)
+            print(f"kamera {i}: {frame.shape[1]}×{frame.shape[0]}" if ok else f"kamera {i}: otevřená, ale nedává obraz")
         cap.release()
 
 
@@ -87,11 +102,15 @@ def main():
     counter = CoinCounter(ROOT / "results" / "05_priznaky.csv", load_calibration(args.calibration))
     stab = Stabilizer(classify=counter.classify)
     cap = open_source(args)
+    is_camera = args.source.isdigit()
     writer, log, fps, frame_no = None, [], 0.0, 0
 
     while True:
-        ok, frame_bgr = cap.read()
+        ok, frame_bgr = read_frame(cap, is_camera)
         if not ok:
+            if frame_no == 0:
+                print(f"Zdroj {args.source} se otevřel, ale nedal žádný snímek. Zkus jinou kameru (--list) "
+                      "a povol Terminálu přístup ke kameře (Nastavení systému → Soukromí a zabezpečení → Kamera).")
             break
         t0 = time.perf_counter()
         frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
