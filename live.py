@@ -105,7 +105,7 @@ def main():
         list_cameras()
         return
 
-    counter = CoinCounter(ROOT / "results" / "05_priznaky.csv", load_calibration(args.calibration))
+    counter = CoinCounter(ROOT / "results" / "05_priznaky.csv", load_calibration(args.calibration), auto_scale=True)
     stab = Stabilizer(classify=counter.classify)
     cap = open_source(args)
     is_camera = args.source.isdigit()
@@ -134,7 +134,11 @@ def main():
             raw_bgr = frame_bgr.copy()
             t0 = time.perf_counter()
             frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-            coins = counter.process(frame_rgb)
+            try:
+                coins = counter.process(frame_rgb)
+            except cv2.error as e:  # jeden vadný snímek nesmí shodit celý živý režim
+                print(f"snímek {frame_no} přeskočen: {str(e).strip().splitlines()[-1]}")
+                coins = []
             stable = stab.update(frame_rgb, coins)
             dt = max(time.perf_counter() - t0, 1e-3)
             fps = 0.9 * fps + 0.1 / dt if fps else 1 / dt

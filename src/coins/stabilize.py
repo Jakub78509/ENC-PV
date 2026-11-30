@@ -23,7 +23,7 @@ class Track:
         # s klasifikátorem: hodnota z příznaků zprůměrovaných přes snímky (šum se vyruší),
         # jinak hlasování z hodnot jednotlivých snímků
         if self.classify is not None and self.features:
-            return self.classify(np.mean(self.features, axis=0))
+            return self.classify(np.nanmean(self.features, axis=0))
         return Counter(self.votes).most_common(1)[0][0]
 
     def update(self, coin):
