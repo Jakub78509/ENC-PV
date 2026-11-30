@@ -164,5 +164,6 @@ def frame_features(img_rgb, coins, px_per_mm):
             "H_stred": roi[..., 0][center].mean(),
             "S_okraj": roi[..., 1][ring].mean(),
             "H_okraj": roi[..., 0][ring].mean(),
+            "V_stred": roi[..., 2][center].mean(),
         })
-    return pd.DataFrame(rows, columns=FEATURES)
+    return pd.DataFrame(rows, columns=FEATURES + ["V_stred"])

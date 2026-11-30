@@ -19,3 +19,4 @@ data/*.zip
 # Videa z kamery (velká)
 *.mp4
 *.mov
+kalibrace.json

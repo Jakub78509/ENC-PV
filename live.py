@@ -5,16 +5,17 @@
     python live.py --list               # vypíše dostupné kamery
     python live.py --source video.mov   # místo kamery video
 
-Klávesy: q konec, k kalibrace (na podložce jen mince hodnoty --calib-value), s uloží snímek.
+Klávesy: q konec, k kalibrace (z mincí na podložce, aspoň 4, ideálně různé hodnoty), s uloží snímek.
 """
 
 import argparse
+import csv
+import signal
 import sys
 import time
 from pathlib import Path
 
 import cv2
-import pandas as pd
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "src"))
@@ -31,7 +32,8 @@ def parse_args():
     p.add_argument("--width", type=int, default=1920)
     p.add_argument("--height", type=int, default=1080)
     p.add_argument("--calibration", default=str(ROOT / "kalibrace.json"))
-    p.add_argument("--calib-value", type=int, default=10, help="hodnota mincí pro kalibraci klávesou k")
+    p.add_argument("--calib-value", type=int, default=None,
+                   help="kalibrace klávesou k z mincí jen této hodnoty; bez parametru automaticky z libovolné směsi")
     p.add_argument("--record", help="uložit video s popisky (.mp4)")
     p.add_argument("--log", help="uložit součty po snímcích (.csv)")
     p.add_argument("--no-window", action="store_true", help="bez okna (zpracování videa)")
@@ -73,7 +75,11 @@ def open_source(args):
     return cap
 
 
-def draw(frame_bgr, coins, stab, fps, px_per_mm):
+def draw(frame_bgr, coins, stab, fps, px_per_mm, rejected=()):
+    for c in rejected:
+        center, r = (int(c["x"]), int(c["y"])), int(c["r"])
+        cv2.circle(frame_bgr, center, r, (0, 0, 255), 3)
+        cv2.putText(frame_bgr, "X", (center[0] - 12, center[1] + 12), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 0, 255), 3)
     for c in coins:
         cv2.circle(frame_bgr, (int(c["x"]), int(c["y"])), int(c["r"]), (128, 128, 128), 1)
     for t in stab.tracks:
@@ -103,57 +109,83 @@ def main():
     stab = Stabilizer(classify=counter.classify)
     cap = open_source(args)
     is_camera = args.source.isdigit()
-    writer, log, fps, frame_no = None, [], 0.0, 0
+    writer, fps, frame_no = None, 0.0, 0
+    window = "Pocitani minci"
 
-    while True:
-        ok, frame_bgr = read_frame(cap, is_camera)
-        if not ok:
-            if frame_no == 0:
-                print(f"Zdroj {args.source} se otevřel, ale nedal žádný snímek. Zkus jinou kameru (--list) "
-                      "a povol Terminálu přístup ke kameře (Nastavení systému → Soukromí a zabezpečení → Kamera).")
-            break
-        t0 = time.perf_counter()
-        frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-        coins = counter.process(frame_rgb)
-        stable = stab.update(frame_rgb, coins)
-        fps = 0.9 * fps + 0.1 / max(time.perf_counter() - t0, 1e-3) if fps else 1 / max(time.perf_counter() - t0, 1e-3)
+    # tabulka se zapisuje průběžně, aby se neztratila ani při zavření Terminálu
+    log_file = open(args.log, "w", newline="") if args.log else None
+    log = csv.writer(log_file) if log_file else None
+    if log:
+        log.writerow(["snimek", "cas_s", "surovy", "stabilni", "minci", "potvrzenych", "pohyb", "px_per_mm"])
 
-        log.append({"snimek": frame_no, "cas_s": round(cap.get(cv2.CAP_PROP_POS_MSEC) / 1000, 3),
-                    "surovy": sum(c["value"] for c in coins), "stabilni": stable,
-                    "minci": len(coins), "potvrzenych": len(stab.confirmed_tracks()), "pohyb": stab.moving})
-        frame_no += 1
+    def stop(*_):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGHUP, stop)
 
-        draw(frame_bgr, coins, stab, fps, counter.px_per_mm)
-        if args.record:
-            if writer is None:
-                h, w = frame_bgr.shape[:2]
-                writer = cv2.VideoWriter(args.record, cv2.VideoWriter_fourcc(*"mp4v"), 10, (w, h))
-            writer.write(frame_bgr)
-        if args.no_window:
-            continue
+    try:
+        while True:
+            ok, frame_bgr = read_frame(cap, is_camera)
+            if not ok:
+                if frame_no == 0:
+                    print(f"Zdroj {args.source} se otevřel, ale nedal žádný snímek. Zkus jinou kameru (--list) "
+                          "a povol Terminálu přístup ke kameře (Nastavení systému → Soukromí a zabezpečení → Kamera).")
+                break
+            raw_bgr = frame_bgr.copy()
+            t0 = time.perf_counter()
+            frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+            coins = counter.process(frame_rgb)
+            stable = stab.update(frame_rgb, coins)
+            dt = max(time.perf_counter() - t0, 1e-3)
+            fps = 0.9 * fps + 0.1 / dt if fps else 1 / dt
 
-        cv2.imshow("Pocitani minci", frame_bgr)
-        key = cv2.waitKey(1) & 0xFF
-        if key in (ord("q"), 27):
-            break
-        if key == ord("k"):
-            px = counter.calibrate(frame_rgb, args.calib_value)
-            if px:
-                save_calibration(args.calibration, px)
-                print(f"kalibrace: {px:.3f} px/mm uložena do {args.calibration}")
-            else:
-                print("kalibrace: na podložce nejsou žádné mince")
-        if key == ord("s"):
-            path = ROOT / "results" / f"07_snimek_{time.strftime('%H%M%S')}.jpg"
-            cv2.imwrite(str(path), frame_bgr)
-            print("uloženo", path)
+            if log:
+                log.writerow([frame_no, round(cap.get(cv2.CAP_PROP_POS_MSEC) / 1000, 3),
+                              sum(c["value"] for c in coins), stable, len(coins),
+                              len(stab.confirmed_tracks()), stab.moving,
+                              round(counter.px_per_mm, 3) if counter.px_per_mm else ""])
+                log_file.flush()
+            frame_no += 1
 
-    cap.release()
-    if writer:
-        writer.release()
-    cv2.destroyAllWindows()
-    if args.log:
-        pd.DataFrame(log).to_csv(args.log, index=False)
+            draw(frame_bgr, coins, stab, fps, counter.px_per_mm, counter.rejected)
+            if args.record:
+                if writer is None:
+                    h, w = frame_bgr.shape[:2]
+                    writer = cv2.VideoWriter(args.record, cv2.VideoWriter_fourcc(*"mp4v"), 10, (w, h))
+                writer.write(frame_bgr)
+            if args.no_window:
+                continue
+
+            cv2.imshow(window, frame_bgr)
+            key = cv2.waitKey(1) & 0xFF
+            if key in (ord("q"), 27) or cv2.getWindowProperty(window, cv2.WND_PROP_VISIBLE) < 1:
+                break
+            if key == ord("k"):
+                print("kalibruji (pár sekund)...")
+                if args.calib_value:
+                    px = counter.calibrate(frame_rgb, args.calib_value)
+                else:
+                    px = counter.calibrate_auto(frame_rgb)
+                if px:
+                    save_calibration(args.calibration, px)
+                    stab = Stabilizer(classify=counter.classify)
+                    print(f"kalibrace: {px:.3f} px/mm uložena do {args.calibration}")
+                else:
+                    print("kalibrace: na podložce je málo mincí (aspoň 4, ideálně různé hodnoty)")
+            if key == ord("s"):
+                stamp = time.strftime('%H%M%S')
+                cv2.imwrite(str(ROOT / "results" / f"07_snimek_{stamp}.jpg"), frame_bgr)
+                cv2.imwrite(str(ROOT / "results" / f"07_snimek_{stamp}_cisty.jpg"), raw_bgr)
+                print("uloženo", f"results/07_snimek_{stamp}.jpg (+ _cisty.jpg)")
+    except KeyboardInterrupt:
+        pass
+    finally:
+        cap.release()
+        if writer:
+            writer.release()
+        if log_file:
+            log_file.close()
+        cv2.destroyAllWindows()
 
 
 if __name__ == "__main__":
