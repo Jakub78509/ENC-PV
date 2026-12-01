@@ -135,6 +135,17 @@ def small_cnn(n_classes=len(CLASSES), width=16, dropout=0.3):
                          nn.Linear(c_in, n_classes))
 
 
+def mobilenet(n_classes=len(CLASSES), pretrained=True):
+    """MobileNetV3-Small předtrénovaná na ImageNetu, poslední vrstva nahrazená 6 třídami.
+
+    Doladí se celá síť (ne jen poslední vrstva): výřezy mincí se od ImageNetu hodně liší.
+    """
+    from torchvision.models import MobileNet_V3_Small_Weights, mobilenet_v3_small
+    model = mobilenet_v3_small(weights=MobileNet_V3_Small_Weights.DEFAULT if pretrained else None)
+    model.classifier[-1] = nn.Linear(model.classifier[-1].in_features, n_classes)
+    return model
+
+
 def labels_to_idx(values):
     return np.array([CLASSES.index(v) for v in values])
 

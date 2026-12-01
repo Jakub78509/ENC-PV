@@ -1,0 +1,13 @@
+hodnota,model,EER,AUC,pozitivních,negativních
+1,malá CNN,0.0066,0.9993,9,152
+2,malá CNN,0.0544,0.9888,14,147
+5,malá CNN,0.0,1.0,50,111
+10,malá CNN,0.0,1.0,31,130
+20,malá CNN,0.0,1.0,34,127
+50,malá CNN,0.0,1.0,23,138
+1,MobileNetV3,0.0,1.0,9,152
+2,MobileNetV3,0.0,1.0,14,147
+5,MobileNetV3,0.0,1.0,50,111
+10,MobileNetV3,0.0,1.0,31,130
+20,MobileNetV3,0.0,1.0,34,127
+50,MobileNetV3,0.0,1.0,23,138
