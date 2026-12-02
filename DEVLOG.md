@@ -65,3 +65,21 @@ Krátký záznam po každém týdnu: co jsme udělali, co nefungovalo a proč.
   Váha volena podle videí, test byl při tom vidět → ověřit na nové testovací sadě.
 - Výsledek na videích: 19/19 klidných scén správný součet, zpoždění po odchodu ruky medián 0,4 s, max 0,8 s.
 
+
+## Týden 5 (30. 11.–6. 12. 2026)
+
+- Notebook `08_cnn` (sestavuje `notebooks/build_nb08.py`), kód v `src/coins/cnn.py`: CNN nad výřezy mincí a srovnání s klasikou.
+  - Výřez 32 × 32 mm kolem anotovaného středu (96 px) – velikost mince zůstává informací. Rozdělení po snímcích:
+    trénink 54 snímků / 380 mincí, validace 12 / 96 (ze `samostatne`, `mix`, `dotyk`), test a robust zvlášť.
+  - Augmentace jen pro trénink: otočení, posun ±4 px, měřítko ±3 %, jas/kontrast/sytost/odstín, rozmazání, šum; bez zrcadlení.
+  - Malá CNN (4 bloky, 98 tis. parametrů) a doladěná MobileNetV3-Small, PyTorch na MPS, trénink ~30 s.
+    Váhy v `models/` (v `.gitignore`, notebook je při chybějících vahách natrénuje znovu).
+- Test (161 mincí): MobileNetV3 98,1 % mincí, EER 0 % a AUC 1,000 ve všech třídách; malá CNN 96,3 %, 2 Kč EER 5,4 % (> 5 %).
+  Celý řetězec se stejným detektorem: součty klasika 14/14, MobileNetV3 12/14, malá CNN 8/14.
+- Potřeba dat: kNN ~99 % už s 13 snímky, CNN splní kritéria až od ~26 snímků (MobileNetV3 na 13 snímcích 76 %).
+- Boční světlo (`robust/`): klasika určí všechny nalezené mince správně (chybí 15 ze 46 v detekci), MobileNetV3 84 %
+  a malá CNN 68 % nalezených – augmentace jasu a barvy skutečné boční světlo nenahradí.
+- Rychlost: malá CNN 0,3 ms/minci, MobileNetV3 0,7 ms (MPS) / 15 ms (CPU); detekce ~55–59 ms na snímek zůstává.
+- Závěr: CNN klasiku na našich datech nepřekoná. Do živého režimu ji zatím nezapojujeme; smysl by měla po doplnění
+  snímků s jiným světlem nebo jako druhý názor u nejistých mincí. Pozor: test byl použit při ladění pravidel klasiky
+  a v testu je jen 9 × 1 Kč a 14 × 2 Kč (jedna chyba = 7–11 % EER).

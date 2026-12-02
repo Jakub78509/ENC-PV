@@ -41,7 +41,8 @@ počet falešných změn součtu a doba reakce.
 
 ```
 notebooks/    jednotlivé kroky řešení
-src/coins/    sdílené funkce (načítání, segmentace, příznaky, klasifikace)
+src/coins/    sdílené funkce (načítání, segmentace, příznaky, klasifikace, CNN)
+models/       natrénované váhy CNN (není v gitu, notebook 08 je natrénuje)
 data/dataset/ vlastní dataset zmenšený na 1428 px + anotace (v gitu)
 data/raw/     originály fotek v plném rozlišení (není v gitu, na Drive)
 data/sample/  pár ukázkových fotek (v gitu)
