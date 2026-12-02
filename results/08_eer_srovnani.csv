@@ -1,0 +1,37 @@
+sada,model,hodnota,EER,AUC,pozitivních,negativních
+test,kNN (klasika),1,0.0,1.0,9,152
+test,kNN (klasika),2,0.0,1.0,14,147
+test,kNN (klasika),5,0.0,1.0,50,111
+test,kNN (klasika),10,0.0,1.0,31,130
+test,kNN (klasika),20,0.0,1.0,34,127
+test,kNN (klasika),50,0.0,1.0,23,138
+test,malá CNN,1,0.0066,0.9993,9,152
+test,malá CNN,2,0.0544,0.9888,14,147
+test,malá CNN,5,0.0,1.0,50,111
+test,malá CNN,10,0.0,1.0,31,130
+test,malá CNN,20,0.0,1.0,34,127
+test,malá CNN,50,0.0,1.0,23,138
+test,MobileNetV3,1,0.0,1.0,9,152
+test,MobileNetV3,2,0.0,1.0,14,147
+test,MobileNetV3,5,0.0,1.0,50,111
+test,MobileNetV3,10,0.0,1.0,31,130
+test,MobileNetV3,20,0.0,1.0,34,127
+test,MobileNetV3,50,0.0,1.0,23,138
+robust,kNN (klasika),1,0.0,1.0,2,29
+robust,kNN (klasika),2,0.0,1.0,2,29
+robust,kNN (klasika),5,0.0,1.0,13,18
+robust,kNN (klasika),10,0.1724,0.8793,2,29
+robust,kNN (klasika),20,0.1429,0.9702,7,24
+robust,kNN (klasika),50,0.0,1.0,5,26
+robust,malá CNN,1,0.0455,0.9773,2,44
+robust,malá CNN,2,0.275,0.825,6,40
+robust,malá CNN,5,0.2,0.8194,15,31
+robust,malá CNN,10,0.1,0.9458,6,40
+robust,malá CNN,20,0.1892,0.9189,9,37
+robust,malá CNN,50,0.3684,0.7566,8,38
+robust,MobileNetV3,1,0.1136,0.9432,2,44
+robust,MobileNetV3,2,0.15,0.9333,6,40
+robust,MobileNetV3,5,0.1333,0.9527,15,31
+robust,MobileNetV3,10,0.0,1.0,6,40
+robust,MobileNetV3,20,0.0,1.0,9,37
+robust,MobileNetV3,50,0.0,1.0,8,38

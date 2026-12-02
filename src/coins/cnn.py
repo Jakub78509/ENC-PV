@@ -212,3 +212,41 @@ def train(model, crops_big, y, val_crops, val_y, epochs=100, patience=15, lr=3e-
                 break
     model.load_state_dict(best_state)
     return model, pd.DataFrame(hist)
+
+
+# --- srovnání s klasickým řešením ---
+
+def classical_on_images(counter, meta, files, cnn_models=None):
+    """Klasický řetězec (CoinCounter: detekce, kNN, pravidla) na celých snímcích.
+
+    Vrací (mince, snímky):
+    - mince: jeden řádek na anotovanou minci – hodnota z klasiky (None = detektor ji nenašel),
+      skóre kNN pro každou třídu (pro ROC) a pro každý model z cnn_models hodnota CNN
+      z výřezu kolem středu, který našel detektor (tj. CNN místo kNN a pravidel);
+    - snímky: správný součet, součet klasiky a součty CNN nad detekcemi.
+    """
+    from coins.features import match_to_truth
+    coin_rows, img_rows = [], []
+    for f in files:
+        img = load_rgb(DATASET_DIR / f)
+        truth = meta[meta.soubor == f]
+        out = counter.process(img)
+        labels, _ = match_to_truth(out, list(zip(truth.x, truth.y, truth.index)))
+        knn = counter.model.decision_function(np.array([o["features"][:2] for o in out])) if out else np.empty((0, 6))
+        cnn_vals = {}
+        for name, m in (cnn_models or {}).items():
+            crops = np.array([crop_coin(img, o["x"], o["y"]) for o in out])
+            cnn_vals[name] = np.array(CLASSES)[predict_proba(m, crops).argmax(1)] if out else np.array([])
+        found = {idx: k for k, idx in enumerate(labels) if idx is not None}
+        for idx, row in truth.iterrows():
+            k = found.get(idx)
+            r = {"index": idx, "soubor": f, "hodnota": row.hodnota,
+                 "klasika": out[k]["value"] if k is not None else None}
+            r.update({f"knn_{c}": knn[k, j] if k is not None else np.nan for j, c in enumerate(CLASSES)})
+            r.update({f"det_{n}": int(v[k]) if k is not None else None for n, v in cnn_vals.items()})
+            coin_rows.append(r)
+        img_rows.append({"soubor": f, "součet": int(truth.hodnota.sum()),
+                         "klasika": sum(o["value"] for o in out),
+                         **{n: int(v.sum()) for n, v in cnn_vals.items()},
+                         "falešných": sum(lab is None for lab in labels)})
+    return pd.DataFrame(coin_rows).set_index("index"), pd.DataFrame(img_rows)
