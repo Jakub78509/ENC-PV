@@ -42,8 +42,7 @@ def parse_args():
 
 
 def read_frame(cap, is_camera, timeout=5.0):
-    """Další snímek. Kamera (hlavně iPhone přes Continuity Camera) po otevření chvíli vrací
-    prázdné snímky, než se rozběhne, proto to u kamery zkoušíme až `timeout` sekund."""
+    """Další snímek; kamera (hlavně iPhone) se chvíli rozbíhá, proto čekáme až `timeout` s."""
     ok, frame = cap.read()
     if ok or not is_camera:
         return ok, frame
@@ -101,13 +100,7 @@ def draw(frame_bgr, coins, stab, fps, px_per_mm, rejected=()):
 
 
 class SceneCache:
-    """Když se scéna od posledního plného zpracování nezměnila, vrátí se minule nalezené mince.
-
-    Mince na stole se většinu času nehýbou; plné zpracování (hlavně dělení hromádek) trvá
-    u velké hromádky přes 200 ms, porovnání zmenšených snímků necelou milisekundu. Porovnává se
-    s posledním zpracovaným snímkem, takže i pomalá změna se časem projeví. Jednou za max_age
-    snímků se pro jistotu zpracuje celý snímek znovu.
-    """
+    """Mince z minula, dokud se scéna od posledního zpracování nezmění (nejvýš max_age snímků)."""
 
     def __init__(self, diff_thr=12, changed=0.002, max_age=30):
         self.diff_thr, self.changed, self.max_age = diff_thr, changed, max_age
@@ -148,7 +141,7 @@ def main():
     writer, fps, frame_no = None, 0.0, 0
     window = "Pocitani minci"
 
-    # tabulka se zapisuje průběžně, aby se neztratila ani při zavření Terminálu
+    # zapisuje se průběžně, ať se log neztratí při zavření Terminálu
     log_file = open(args.log, "w", newline="") if args.log else None
     log = csv.writer(log_file) if log_file else None
     if log:
@@ -174,7 +167,7 @@ def main():
             if coins is None:
                 try:
                     coins = counter.process(frame_rgb)
-                except cv2.error as e:  # jeden vadný snímek nesmí shodit celý živý režim
+                except cv2.error as e:  # vadný snímek nesmí shodit živý režim
                     print(f"snímek {frame_no} přeskočen: {str(e).strip().splitlines()[-1]}")
                     coins, counter.rejected = [], []
                 cache.put(coins, counter.rejected)

@@ -33,14 +33,8 @@ def segment(v):
 
 
 def split_touching(img_rgb, mask, peak_size=21, min_peak=0.4, min_peak_px=None, protect_mask=False):
-    # min_peak_px: pevný práh na vzdálenost od okraje; jinak min_peak × maximum ve snímku
-    # (velký objekt, např. ruka, by relativní práh vytáhl nad poloměr všech mincí)
-    #
-    # protect_mask=True: pozadí se nesmí rozlít dovnitř masky. Na světlé podložce má mince slabý okraj
-    # a silný reliéf uvnitř, takže by se pozadí rozlilo dovnitř a mince by se rozpadla na kousky.
-    # Pixely mimo masku proto dostanou barvu co nejvíc odlišnou od sousedních pixelů masky – watershed
-    # pak naplní celou masku zevnitř od středů mincí a hranici mezi dotýkajícími se mincemi
-    # pořád určují hrany v obraze.
+    # min_peak_px: pevný práh vzdálenosti od okraje (relativní by velký objekt, třeba ruka, posunul)
+    # protect_mask: pozadí se nesmí rozlít dovnitř masky, jinak se mince na světlé podložce rozpadne
     dist = cv2.distanceTransform(mask, cv2.DIST_L2, 5)
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (peak_size, peak_size))
     threshold = min_peak_px if min_peak_px is not None else min_peak * dist.max()
@@ -52,7 +46,7 @@ def split_touching(img_rgb, mask, peak_size=21, min_peak=0.4, min_peak_px=None, 
     img_bgr = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2BGR)
     if protect_mask:
         local = cv2.blur(img_bgr, (5, 5))
-        far = np.where(local < 128, 255, 0).astype(np.uint8)  # v každém kanálu opačný konec škály
+        far = np.where(local < 128, 255, 0).astype(np.uint8)  # opačný konec škály
         img_bgr = np.where((mask > 0)[..., None], img_bgr, far)
     return cv2.watershed(img_bgr, markers)
 
@@ -64,8 +58,7 @@ def circularity(contour):
 
 
 def _coin_from_contour(c, min_area, min_circularity, hull=False):
-    # hull=True: plochu a kruhovitost měříme na konvexním obalu, takže „ukousnutá“
-    # mince (tmavý lesklý kus splyne s podložkou) projde filtrem
+    # hull=True: měří se na konvexním obalu, aby prošla i „ukousnutá“ mince
     if hull:
         c = cv2.convexHull(c)
     area = cv2.contourArea(c)
@@ -109,11 +102,7 @@ def ruler_bottom(img_rgb, min_fraction=0.3, margin=10):
 
 
 def background_diff(v, scale=4, ksize=75):
-    """|V − pozadí|: pozadí = mediánový filtr s jádrem větším než mince (na zmenšeném snímku).
-
-    Odstraní pozvolné změny jasu podložky (vinětace, boční světlo), takže práh je pro
-    celou fotku stejný a najde i tmavé lesklé mince, které jsou tmavší než podložka.
-    """
+    """|V − pozadí|, pozadí = mediánový filtr větší než mince; najde i mince tmavší než podložka."""
     small = cv2.resize(v, None, fx=1 / scale, fy=1 / scale, interpolation=cv2.INTER_AREA)
     bg = cv2.resize(cv2.medianBlur(small, ksize), (v.shape[1], v.shape[0]))
     diff = np.abs(v.astype(np.float32) - bg.astype(np.float32))
@@ -139,8 +128,7 @@ def remove_border_blobs(mask):
 
 
 def _plausible_coin(mask, coin, d_px, min_circularity=0.85, min_fill=0.9):
-    """Přísnější kontrola pro zachráněné mince: průměr v rozsahu mincí, kruhovitější tvar
-    a obal vyplněný maskou (odlesk od světla je nepravidelná skvrna s dírami)."""
+    """Přísnější kontrola zachráněné mince: průměr, kruhovitost a vyplnění (odlesk má díry)."""
     if not d_px[0] <= min(cv2.fitEllipse(coin["contour"])[1]) <= d_px[1]:
         return False
     hull = np.zeros(mask.shape, np.uint8)
@@ -150,16 +138,14 @@ def _plausible_coin(mask, coin, d_px, min_circularity=0.85, min_fill=0.9):
 
 
 def detect_coins_bg(img_rgb, thr=50, min_peak_px=20, min_coverage=0.7, rescue_d_px=(93, 144)):
-    # min_peak_px = 20: zhruba 0,4 × poloměr 1 Kč (10 mm × 4,876 px/mm ≈ 49 px)
-    # rescue_d_px: zachráněná mince musí mít průměr 19–29,5 mm (při 4,876 px/mm), jinak je to kus mince
+    # min_peak_px = 20: zhruba 0,4 × poloměr 1 Kč
+    # rescue_d_px: průměr zachráněné mince 19–29,5 mm při 4,876 px/mm
     mask = remove_border_blobs(segment_bg(img_rgb, thr))
     params = dict(min_area=5000, min_circularity=0.75, hull=True)
     coins = find_coins(mask, split_touching(img_rgb, mask, min_peak_px=min_peak_px), **params)
 
-    # Záchrana rozpadlých mincí: na světlé podložce se pozadí při watershedu rozleje dovnitř mince
-    # a z mince zbudou kousky, které neprojdou filtrem. Objekt masky, který nalezené mince pokrývají
-    # méně než z min_coverage, zpracujeme znovu s watershedem, který do masky pozadí nepustí.
-    # Kde původní postup funguje (dataset), zůstává výsledek beze změny.
+    # záchrana rozpadlých mincí: objekt pokrytý mincemi méně než z min_coverage zpracujeme znovu
+    # s protect_mask
     n, comp, stats, _ = cv2.connectedComponentsWithStats(mask)
     covered = np.zeros(n)
     for c in coins:
@@ -171,7 +157,7 @@ def detect_coins_bg(img_rgb, thr=50, min_peak_px=20, min_coverage=0.7, rescue_d_
     redo = np.isin(comp, bad).astype(np.uint8) * 255
     rescued = find_coins(redo, split_touching(img_rgb, redo, min_peak_px=min_peak_px, protect_mask=True), **params)
     rescued = [c for c in rescued if _plausible_coin(redo, c, rescue_d_px)]
-    # objekt převezmeme jen tehdy, když v něm záchrana najde víc mincí než původní postup
+    # převezme se jen objekt, kde záchrana našla víc mincí
     old_n = np.bincount([comp[int(c["y"]), int(c["x"])] for c in coins], minlength=n)
     new_n = np.bincount([comp[int(c["y"]), int(c["x"])] for c in rescued], minlength=n)
     use = {i for i in bad if new_n[i] > old_n[i]}

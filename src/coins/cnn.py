@@ -1,4 +1,4 @@
-"""CNN nad výřezy mincí (krok 08): výřezy, rozdělení dat, augmentace, model."""
+"""CNN nad výřezy mincí (krok 08)."""
 
 import cv2
 import numpy as np
@@ -9,24 +9,20 @@ from torch import nn
 from coins.io import DATASET_DIR, load_rgb
 
 CLASSES = [1, 2, 5, 10, 20, 50]
-DATASET_PX_PER_MM = 4.876  # stejné jako v counter.py, tady bez importu celé detekce
-CROP_MM = 32.0  # o kus víc než největší mince (50 Kč = 27,5 mm), velikost mince ve výřezu zůstává
+DATASET_PX_PER_MM = 4.876  # jako v counter.py
+CROP_MM = 32.0  # o kus víc než 50 Kč (27,5 mm)
 CROP_PX = 96
 
 
 def crop_coin(img_rgb, x, y, px_per_mm=DATASET_PX_PER_MM, crop_mm=CROP_MM, out_px=CROP_PX):
-    """Čtverec crop_mm × crop_mm kolem středu mince, zmenšený na out_px.
-
-    Velikost výřezu je fyzická (mm), ne podle poloměru mince, takže 1 Kč zabírá menší
-    část výřezu než 50 Kč. Na okraji snímku se doplní opakováním okrajových pixelů.
-    """
+    """Čtverec crop_mm × crop_mm kolem středu mince zmenšený na out_px; velikost mince ve výřezu zůstává."""
     side = int(round(crop_mm * px_per_mm))
     patch = cv2.getRectSubPix(img_rgb, (side, side), (float(x), float(y)))
     return cv2.resize(patch, (out_px, out_px), interpolation=cv2.INTER_AREA)
 
 
 def load_crops(ann_csv=DATASET_DIR / "anotace_mince.csv", px_per_mm=DATASET_PX_PER_MM, **kw):
-    """Výřezy všech anotovaných mincí: (tabulka soubor/sada/x/y/hodnota, pole N × out_px × out_px × 3)."""
+    """Výřezy všech anotovaných mincí: (tabulka mincí, pole N × out_px × out_px × 3)."""
     meta = pd.read_csv(ann_csv, sep=";")
     meta["sada"] = meta.soubor.str.split("/").str[0]
     crops = np.empty((len(meta), kw.get("out_px", CROP_PX), kw.get("out_px", CROP_PX), 3), np.uint8)
@@ -38,12 +34,7 @@ def load_crops(ann_csv=DATASET_DIR / "anotace_mince.csv", px_per_mm=DATASET_PX_P
 
 
 def split_images(meta, val_frac=0.2, seed=0, train_sets=("samostatne", "mix", "dotyk")):
-    """Sloupec 'split' (train/val/test/robust) po snímcích, ne po mincích.
-
-    Validace = část snímků z každé trénovací sady. Ve 'samostatne' je na snímku jen jedna
-    hodnota, proto tam bereme jeden snímek od každé hodnoty, aby validace měla všechny třídy.
-    Sady test a robust zůstávají celé a na trénink ani ladění se nepoužívají.
-    """
+    """Sloupec 'split' (train/val/test/robust) po snímcích; ze 'samostatne' jde do validace jeden snímek na hodnotu."""
     rng = np.random.default_rng(seed)
     images = meta.groupby("soubor", sort=True).agg(sada=("sada", "first"), hodnota=("hodnota", "first"))
     val = []
@@ -59,7 +50,7 @@ def split_images(meta, val_frac=0.2, seed=0, train_sets=("samostatne", "mix", "d
 
 
 def subsample_train(meta, frac, seed=0):
-    """Pro učící křivku: jen část trénovacích snímků (po snímcích, z každé sady stejný podíl)."""
+    """Jen část trénovacích snímků (pro učící křivku)."""
     if frac >= 1:
         return meta
     rng = np.random.default_rng(seed)
@@ -72,14 +63,13 @@ def subsample_train(meta, frac, seed=0):
 
 
 # --- augmentace ---
-# Pro trénink se vyřízne větší čtverec (32 mm × √2), aby po otočení nebyly v rozích díry,
-# a po augmentaci se z něj vezme prostředních 32 mm. Bez augmentace je výsledek stejný jako crop_coin.
+# větší výřez (32 mm × √2), aby po otočení nebyly v rozích díry; pak se vezme prostředních 32 mm
 AUG_MM = 46.0
 AUG_PX = int(round(CROP_PX * AUG_MM / CROP_MM))
 
 
 def center_crop(img, out_px=CROP_PX):
-    """Prostředních out_px × out_px (funguje pro jeden výřez H×W×3 i pole N×H×W×3)."""
+    """Prostředních out_px × out_px (jeden výřez i pole výřezů)."""
     o = (img.shape[-2] - out_px) // 2
     return img[..., o:o + out_px, o:o + out_px, :]
 
@@ -88,9 +78,7 @@ def augment(img, rng, max_shift=4, max_scale=0.03, hue=3, sat=0.15, bright=0.25,
             p_blur=0.3, p_noise=0.3):
     """Náhodná úprava výřezu AUG_PX → CROP_PX.
 
-    Otočení o libovolný úhel, posun o pár px, měřítko nejvýš ±3 % (víc by smazalo rozdíl
-    mezi 1, 2 a 5 Kč, liší se o 6–8 %). Barva jen mírně: odstín odlišuje 10, 20 a 50 Kč.
-    Zrcadlení ne – zrcadlová mince neexistuje.
+    Měřítko nejvýš ±3 % (víc by smazalo rozdíl 1/2/5 Kč), barva jen mírně, bez zrcadlení.
     """
     c = img.shape[0] / 2
     m = cv2.getRotationMatrix2D((c, c), rng.uniform(0, 360), 1 + rng.uniform(-max_scale, max_scale))
@@ -111,7 +99,7 @@ def augment(img, rng, max_shift=4, max_scale=0.03, hue=3, sat=0.15, bright=0.25,
 
 
 # --- model a trénink ---
-MEAN = np.array([0.485, 0.456, 0.406], np.float32)  # ImageNet, aby šla stejná data i do předtrénované sítě
+MEAN = np.array([0.485, 0.456, 0.406], np.float32)  # ImageNet
 STD = np.array([0.229, 0.224, 0.225], np.float32)
 
 
@@ -125,7 +113,7 @@ def to_tensor(crops):
 
 
 def small_cnn(n_classes=len(CLASSES), width=16, dropout=0.3):
-    """4 bloky conv–BN–ReLU–maxpool (96 → 6 px), globální průměr, plně propojená vrstva."""
+    """4 bloky conv–BN–ReLU–maxpool, globální průměr, plně propojená vrstva."""
     layers, c_in = [], 3
     for c_out in [width, 2 * width, 4 * width, 8 * width]:
         layers += [nn.Conv2d(c_in, c_out, 3, padding=1, bias=False), nn.BatchNorm2d(c_out),
@@ -136,10 +124,7 @@ def small_cnn(n_classes=len(CLASSES), width=16, dropout=0.3):
 
 
 def mobilenet(n_classes=len(CLASSES), pretrained=True):
-    """MobileNetV3-Small předtrénovaná na ImageNetu, poslední vrstva nahrazená 6 třídami.
-
-    Doladí se celá síť (ne jen poslední vrstva): výřezy mincí se od ImageNetu hodně liší.
-    """
+    """MobileNetV3-Small z ImageNetu s novou poslední vrstvou; dolaďuje se celá síť."""
     from torchvision.models import MobileNet_V3_Small_Weights, mobilenet_v3_small
     model = mobilenet_v3_small(weights=MobileNet_V3_Small_Weights.DEFAULT if pretrained else None)
     model.classifier[-1] = nn.Linear(model.classifier[-1].in_features, n_classes)
@@ -217,13 +202,9 @@ def train(model, crops_big, y, val_crops, val_y, epochs=100, patience=15, lr=3e-
 # --- srovnání s klasickým řešením ---
 
 def classical_on_images(counter, meta, files, cnn_models=None):
-    """Klasický řetězec (CoinCounter: detekce, kNN, pravidla) na celých snímcích.
+    """Klasika (CoinCounter) a CNN nad stejnými detekcemi na celých snímcích.
 
-    Vrací (mince, snímky):
-    - mince: jeden řádek na anotovanou minci – hodnota z klasiky (None = detektor ji nenašel),
-      skóre kNN pro každou třídu (pro ROC) a pro každý model z cnn_models hodnota CNN
-      z výřezu kolem středu, který našel detektor (tj. CNN místo kNN a pravidel);
-    - snímky: správný součet, součet klasiky a součty CNN nad detekcemi.
+    Vrací (mince, snímky): po mincích hodnoty a skóre kNN, po snímcích součty.
     """
     from coins.features import match_to_truth
     coin_rows, img_rows = [], []

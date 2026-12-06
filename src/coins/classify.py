@@ -4,16 +4,10 @@ import numpy as np
 
 
 class NearestNeighborScores:
-    """Pro každou třídu vzdálenost k nejbližšímu trénovacímu vzorku té třídy.
-
-    Příznaky se standardizují (průměr 0, rozptyl 1 podle trénovací sady), aby průměr v mm
-    a barva vážily srovnatelně. Skóre třídy = −vzdálenost, takže vyšší skóre = jistější;
-    změnou prahu na tomto skóre se v kroku 06 počítá ROC a EER.
-    """
+    """Skóre třídy = −vzdálenost k nejbližším trénovacím vzorkům té třídy (standardizované příznaky)."""
 
     def __init__(self, k=1, weights=None):
-        # weights: váha každého příznaku po standardizaci (např. (2, 1) = průměr v mm váží 2× víc
-        # než sytost, protože velikost se mezi kamerami nemění, barva ano)
+        # weights: váha příznaků po standardizaci, např. (2, 1)
         self.k = k
         self.weights = weights
 

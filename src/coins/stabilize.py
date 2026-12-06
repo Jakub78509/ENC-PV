@@ -20,8 +20,7 @@ class Track:
 
     @property
     def value(self):
-        # s klasifikátorem: hodnota z příznaků zprůměrovaných přes snímky (šum se vyruší),
-        # jinak hlasování z hodnot jednotlivých snímků
+        # s klasifikátorem ze zprůměrovaných příznaků, jinak hlasováním
         if self.classify is not None and self.features:
             return self.classify(np.nanmean(self.features, axis=0))
         return Counter(self.votes).most_common(1)[0][0]
@@ -43,9 +42,8 @@ class Stabilizer:
     window:     součet = medián z posledních window snímků
     motion_thr: kolik % pixelů se mezi snímky výrazně změní, aby se součet zmrazil (ruka v záběru)
     settle:     kolik snímků po skončení pohybu ještě počkat
-    max_dd:     mince se spáruje se stopou jen při podobném průměru (hodnoty se liší aspoň o 1,5 mm),
-                takže se po přeskládání rukou nepřevezme hodnota jiné mince
-    classify:   funkce příznaky → hodnota; když je zadaná, hodnota stopy se počítá ze zprůměrovaných příznaků
+    max_dd:     největší rozdíl průměru (mm), aby se mince spárovala se stopou
+    classify:   funkce příznaky → hodnota pro zprůměrované příznaky stopy
     """
 
     def __init__(self, min_hits=3, max_misses=3, window=5, motion_thr=2.0, settle=2, max_dd=0.8, classify=None):
@@ -64,7 +62,7 @@ class Stabilizer:
         self.stable_sum = 0
 
     def motion(self, frame_rgb):
-        """% pixelů, které se od minulého snímku výrazně změnily (po odečtení celkové změny jasu)."""
+        """% pixelů, které se od minulého snímku výrazně změnily."""
         small = cv2.resize(frame_rgb, (160, 120), interpolation=cv2.INTER_AREA)
         gray = cv2.GaussianBlur(cv2.cvtColor(small, cv2.COLOR_RGB2GRAY).astype(np.float32), (5, 5), 0)
         if self.prev_gray is None:

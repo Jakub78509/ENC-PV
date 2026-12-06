@@ -6,7 +6,6 @@ import cv2
 import matplotlib.pyplot as plt
 import numpy as np
 
-# Kořen projektu = složka nad src/
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SAMPLE_DIR = PROJECT_ROOT / "data" / "sample"
 RAW_DIR = PROJECT_ROOT / "data" / "raw"
@@ -14,7 +13,7 @@ DATASET_DIR = PROJECT_ROOT / "data" / "dataset"
 
 
 def load_rgb(path) -> np.ndarray:
-    """Načte snímek jako RGB uint8 (OpenCV načítá BGR, proto převod)."""
+    """Snímek jako RGB uint8."""
     img_bgr = cv2.imread(str(path), cv2.IMREAD_COLOR)
     if img_bgr is None:
         raise FileNotFoundError(f"Snímek nelze načíst: {path}")
@@ -22,7 +21,6 @@ def load_rgb(path) -> np.ndarray:
 
 
 def show_images(images, titles=None, cmap="gray", cols=None, size=5):
-    # zobrazí několik snímků vedle sebe (šedotónové s danou colormapou).
     n = len(images)
     cols = cols or n
     rows = int(np.ceil(n / cols))

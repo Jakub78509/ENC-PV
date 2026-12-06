@@ -10,7 +10,7 @@ FEATURES = ["prumer_mm", "S_stred", "H_stred", "S_okraj", "H_okraj"]
 
 
 def calibrate(diameters_px, values):
-    """Měřítko px/mm: nejmenší čtverce přes počátek, d_px ≈ k · d_mm (známé průměry podle ČNB)."""
+    """Měřítko px/mm ze známých průměrů mincí (nejmenší čtverce, d_px ≈ k · d_mm)."""
     d_px = np.asarray(diameters_px, dtype=float)
     d_mm = np.array([COIN_DIAMETERS_MM[v] for v in values], dtype=float)
     return float((d_px * d_mm).sum() / (d_mm ** 2).sum())
@@ -25,7 +25,7 @@ def _ring_mask(shape, x, y, r, inner, outer):
 
 
 def _dense_outline(contour):
-    """Body obrysu po jednom pixelu (konvexní obal má body jen v rozích, tětiva by měla jen dva)."""
+    """Body obrysu po jednom pixelu."""
     x, y, w, h = cv2.boundingRect(contour)
     canvas = np.zeros((h + 2, w + 2), np.uint8)
     cv2.drawContours(canvas, [contour - [x - 1, y - 1]], -1, 255, -1)
@@ -41,11 +41,9 @@ def _circle_lsq(p):
 
 
 def arc_circle(contour, tol=2.0, iters=80, seed=0):
-    """Kružnice proložená nejdelším kusem obrysu, který kružnici odpovídá (RANSAC).
+    """Kružnice proložená zachovalou částí obrysu (RANSAC).
 
-    Vrací (cx, cy, r, podíl bodů obrysu na kružnici, pokrytý úhel 0–1, největší zanoření obrysu
-    dovnitř kružnice v px). Tětiva (stín nebo odlesk minci ukrojí) i výběžek (kus sousední mince)
-    jsou odlehlé body; tětiva leží uvnitř kružnice, výběžek vně.
+    Vrací (cx, cy, r, podíl bodů na kružnici, pokrytý úhel 0–1, největší zanoření obrysu dovnitř v px).
     """
     p = _dense_outline(contour)
     if len(p) < 10:
@@ -74,21 +72,14 @@ def arc_circle(contour, tol=2.0, iters=80, seed=0):
 
 
 def diameter_px(coin, min_cut_px=10, min_coverage=0.45):
-    """Průměr = menší osa elipsy proložené konturou.
+    """Průměr = menší osa elipsy proložené obrysem (méně citlivá na výběžky než opsaná kružnice).
 
-    Je méně citlivá na výběžky (stín, kus sousední mince po watershedu) než opsaná
-    kružnice: rozptyl chyby u dotýkajících se mincí 0,28 mm místo 0,89 mm.
-
-    Ukrojená mince (stín nebo odlesk splyne s podložkou, obal má rovnou tětivu) má ale
-    elipsu menší o 1,5–11 mm. Když obrys zajde dovnitř kružnice proložené zachovalým obloukem
-    aspoň o min_cut_px (10 px ≈ 2 mm při 4,876 px/mm; neporušené mince v datasetu nejvýš
-    0,85 mm), bereme průměr té kružnice. Oblouk musí pokrýt aspoň min_coverage z celého kruhu.
-    Neporušené mince mají průměr beze změny, takže platí i klasifikátor naučený na starých
-    příznacích. Výběžky ven (kus sousední mince) necháváme na elipse – oblouk tam pomáhal jen někdy.
+    U ukrojené mince (stín nebo odlesk splyne s podložkou) se bere kružnice proložená
+    zachovalým obloukem, pokud obrys zajde dovnitř aspoň o min_cut_px.
     """
     (_, _), (a, b), _ = cv2.fitEllipse(coin["contour"])
     d = min(a, b)
-    if coin.get("hough"):  # obrys z coins.clumps tvoří jen body skutečné hrany, ukrojený být nemůže
+    if coin.get("hough"):  # obrys z clumps jsou jen body hrany, ukrojený být nemůže
         return d
     fit = arc_circle(coin["contour"])
     if fit is not None:
@@ -114,10 +105,9 @@ def coin_features(img_rgb, coin, px_per_mm):
 
 
 def match_to_truth(coins, truth, max_dist=25):
-    """Přiřadí detekcím hodnotu z ruční anotace (nejbližší střed do max_dist px).
+    """Hodnoty z anotace pro detekce (nejbližší střed do max_dist px; None = falešná detekce).
 
-    truth: seznam (x, y, hodnota). Vrací seznam hodnot (None = falešná detekce)
-    a počet anotovaných mincí, které detekce nenašla.
+    truth: seznam (x, y, hodnota). Vrací (hodnoty, počet nenalezených mincí).
     """
     free = list(range(len(truth)))
     labels = []
@@ -146,10 +136,7 @@ def features_table(images, detections, px_per_mm, truth=None):
 
 
 def frame_features(img_rgb, coins, px_per_mm):
-    """Stejné příznaky jako coin_features, ale rychleji pro živý obraz.
-
-    HSV se převádí jednou za snímek a masky středu a mezikruží se kreslí jen do výřezu kolem mince.
-    """
+    """Stejné příznaky jako coin_features (a jas středu), rychleji pro živý obraz."""
     hsv = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2HSV)
     h, w = hsv.shape[:2]
     rows = []

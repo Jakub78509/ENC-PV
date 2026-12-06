@@ -1,4 +1,4 @@
-"""Rozdělení hromádek mincí, které watershed nerozdělí: Houghova transformace + hrana na paprscích."""
+"""Rozdělení hromádek mincí, které watershed nerozdělí (Houghova transformace)."""
 
 import cv2, numpy as np
 from coins import segment as _seg
@@ -9,7 +9,7 @@ _last = {}
 
 
 def segment_bg(img_rgb, *args, **kwargs):
-    """segment_bg s pamětí na poslední snímek: detekce i dělení hromádek ho potřebují oba."""
+    """segment_bg s pamětí na poslední snímek, ať se nepočítá dvakrát."""
     key = (img_rgb.shape, hash(img_rgb[::17, ::17].tobytes()), args, tuple(sorted(kwargs.items())))
     if _last.get("key") != key:
         _last["key"], _last["mask"] = key, _raw_segment_bg(img_rgb, *args, **kwargs)
@@ -18,7 +18,7 @@ def segment_bg(img_rgb, *args, **kwargs):
 
 _seg.segment_bg = segment_bg
 
-R_MIN, R_MAX = 44, 72          # poloměr mince v px při 4,876 px/mm (1 Kč 48,8 … 50 Kč 67)
+R_MIN, R_MAX = 44, 72  # poloměr mince v px při 4,876 px/mm
 N_RAYS = 180
 
 def _rays(v, x, y, r0, r1, n=N_RAYS):
@@ -30,7 +30,7 @@ def _rays(v, x, y, r0, r1, n=N_RAYS):
     return th, rs, prof
 
 def edge_radius(v, x, y, r, blocked=None):
-    """Hrana mince na paprscích kolem odhadu r; vrací (poloměr, body hrany, podíl paprsků s hranou)."""
+    """(poloměr, body hrany, podíl paprsků s hranou) kolem odhadu r."""
     th, rs, prof = _rays(v, x, y, 0.8*r, 1.2*r)
     g = prof[:, :-2] - prof[:, 2:]
     k = np.argmax(g, axis=1); strength = g[np.arange(len(k)), k]
@@ -53,8 +53,7 @@ def blocked_rays(x, y, r, others, n=N_RAYS):
     return b
 
 def _residual_coins(vf, filled, acc):
-    """Místa hromádky, která žádná přijatá kružnice nepokrývá: mince, kterou Hough netrefil.
-    Kružnici dohledáme mřížkou středů a poloměrů podle podílu bodů s hranou směrem ven."""
+    """Dohledání mincí v nepokrytých místech hromádky, které Hough netrefil."""
     cover = np.zeros_like(filled)
     for a in acc:
         cv2.circle(cover, (int(a["x"]), int(a["y"])), int(a["r"]*1.03), 1, -1)
@@ -104,7 +103,7 @@ def resolve_clump(img_rgb, comp_mask, bbox):
     for cx, cy, r in circles[0]:
         if not (0 <= int(cy) < m.shape[0] and 0 <= int(cx) < m.shape[1]): continue
         rr, pts, sup = edge_radius(vf, cx, cy, r)
-        # tmavá lesklá mince v masce chybí; když leží mimo obrys hromádky, bereme ji jen s velmi jasnou hranou
+        # tmavá mince v masce chybí, mimo hromádku ji bereme jen s jasnou hranou
         if not near[int(cy), int(cx)] and sup < 0.8: continue
         disk = np.zeros_like(m); cv2.circle(disk, (int(cx), int(cy)), int(r*0.9), 1, -1)
         fill = (filled[disk > 0] > 0).mean()
@@ -138,8 +137,7 @@ def resolve_clump(img_rgb, comp_mask, bbox):
     return out
 
 def _border_chains(img_rgb, full, mask, coins, single):
-    """Mince ležící celé ve snímku, které se dotýkají řetězu mincí useknutého okrajem snímku
-    (remove_border_blobs by zahodil celý řetěz). Bereme jen kružnice celé uvnitř snímku."""
+    """Celé mince z řetězu, který se dotýká okraje snímku (remove_border_blobs by ho zahodil celý)."""
     h, w = full.shape
     rest = ((full > 0) & (mask == 0)).astype(np.uint8)
     n, comp, st, _ = cv2.connectedComponentsWithStats(rest)

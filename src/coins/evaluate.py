@@ -6,21 +6,18 @@ from sklearn.metrics import roc_auc_score, roc_curve
 
 
 def eer(fpr, tpr):
-    """Equal Error Rate: bod, kde FAR (= FPR) = FRR (= 1 − TPR), lineární interpolace mezi body ROC."""
+    """Equal Error Rate: bod, kde FAR (= FPR) = FRR (= 1 − TPR), interpolovaný mezi body ROC."""
     frr = 1 - tpr
     diff = fpr - frr
-    i = np.where(diff >= 0)[0][0]  # první práh, kde FAR už dohnala FRR
+    i = np.where(diff >= 0)[0][0]
     if i == 0 or diff[i] == 0:
         return float(fpr[i])
-    t = diff[i - 1] / (diff[i - 1] - diff[i])  # průsečík úsečky mezi body i−1 a i
+    t = diff[i - 1] / (diff[i - 1] - diff[i])
     return float(fpr[i - 1] + t * (fpr[i] - fpr[i - 1]))
 
 
 def roc_per_class(y_true, scores, classes):
-    """Pro každou třídu (fpr, tpr) a tabulku s EER, AUC a počtem pozitivních/negativních vzorků.
-
-    scores: matice (n_vzorků × n_tříd), sloupce ve stejném pořadí jako classes; vyšší = jistější.
-    """
+    """ROC křivky a tabulka EER/AUC po třídách; scores: matice n_vzorků × n_tříd, vyšší = jistější."""
     y_true = np.asarray(y_true)
     curves, rows = {}, []
     for j, c in enumerate(classes):
