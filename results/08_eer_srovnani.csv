@@ -20,7 +20,7 @@ test,MobileNetV3,50,0.0,1.0,23,138
 robust,kNN (klasika),1,0.0,1.0,2,29
 robust,kNN (klasika),2,0.0,1.0,2,29
 robust,kNN (klasika),5,0.0,1.0,13,18
-robust,kNN (klasika),10,0.1724,0.8793,2,29
+robust,kNN (klasika),10,0.1724,0.8621,2,29
 robust,kNN (klasika),20,0.1429,0.9702,7,24
 robust,kNN (klasika),50,0.0,1.0,5,26
 robust,malá CNN,1,0.0455,0.9773,2,44

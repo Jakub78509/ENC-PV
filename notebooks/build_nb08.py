@@ -126,12 +126,14 @@ pd.concat([t[["EER", "AUC"]].add_prefix(f"{t.model.iloc[0]} ") for t in tabs] + 
     md("""## Srovnání s klasickým řešením
 
 Celý řetězec na celých snímcích: stejný detektor, hodnotu určí buď kNN + pravidla (`CoinCounter`), nebo CNN
-z výřezu kolem středu, který našel detektor. Skóre klasiky pro ROC = skóre kNN (pravidla dávají jen hodnotu)."""),
+z výřezu kolem středu, který našel detektor. Skóre klasiky pro ROC = skóre kNN (pravidla dávají jen hodnotu).
+Snímky se berou z `anotace.csv`, takže součty zahrnují i prázdné podložky (`test_prazdna_*`, správný součet 0)."""),
     code("""cc = CoinCounter(RES / "05_priznaky.csv", DATASET_PX_PER_MM)
+ann = pd.read_csv(DATASET_DIR / "anotace.csv", sep=";")
 summary, eers, per_img = [], [], {}
 for sada in ["test", "robust"]:
     sel = meta.split == sada
-    C, I = classical_on_images(cc, meta, meta[sel].soubor.unique(), nets)
+    C, I = classical_on_images(cc, meta, ann.soubor[ann.sada == sada], nets)
     per_img[sada] = I
     det = C.klasika.notna()
     _, t = roc_per_class(C.hodnota[det], C.loc[det, [f"knn_{c}" for c in CLASSES]].to_numpy(), CLASSES)
@@ -237,13 +239,14 @@ T.round(2)"""),
 
 | | test: mince | test: součty | robust: mince (z nalezených) | průměrné EER test | ms/minci |
 |---|---|---|---|---|---|
-| klasika (kNN + pravidla) | 100 % | 14/14 | 67 % (100 %) | 0,0 % | 2,0 (CPU) |
-| malá CNN | 96,3 % | 8/14 | 46 % (68 %) | 1,0 % (2 Kč 5,4 %) | 0,3 (CPU) |
-| MobileNetV3 | 97,5 % | 12/14 | 57 % (84 %) | 0,0 % | 0,7 (MPS), 15 (CPU) |
+| klasika (kNN + pravidla) | 100 % | 16/16 | 67 % (100 %) | 0,0 % | 1,6 (CPU) |
+| malá CNN | 96,3 % | 10/16 | 46 % (68 %) | 1,0 % (2 Kč 5,4 %) | 0,3 (CPU) |
+| MobileNetV3 | 97,5 % | 14/16 | 57 % (84 %) | 0,0 % | 0,7 (MPS), 15 (CPU) |
 
 - **EER/AUC:** kritéria (EER ≤ 5 % na třídu, průměr ≤ 3 %, AUC ≥ 0,98) splní kNN i MobileNetV3, malá CNN ne kvůli 2 Kč
   (plete je s 5 Kč). EER 0 % u MobileNetV3 při 3 chybách: každá třída je oddělitelná vlastním prahem,
   rozhodnutí podle nejvyššího skóre ale tři mince zařadí jinam – pro součet rozhoduje přesnost.
+- **Prázdná podložka:** na obou prázdných snímcích testu nenajde detektor nic, součet 0 mají všechny tři metody.
 - **Malé počty:** v testu je 9 mincí 1 Kč a 14 mincí 2 Kč, jedna chyba = 7–11 % EER. Test byl použit při ladění
   pravidel klasiky, její 100 % je optimistické.
 - **Potřeba dat:** kNN se dvěma příznaky má ~99 % už s 13 snímky; CNN potřebují aspoň ~26 snímků
@@ -251,7 +254,7 @@ T.round(2)"""),
 - **Robustnost:** boční světlo zhorší obě metody. Klasice vadí hlavně detektor (15 ze 46 mincí nenalezeno),
   nalezené mince určí správně. CNN se plete i na nalezených (5 ↔ 2 Kč, 10 ↔ 20 Kč) – v trénovacích datech takové
   světlo není a augmentace jasu a barvy ho nenahradí.
-- **Rychlost:** detekce ~55–59 ms na snímek zůstává; místo příznaků a kNN (~22 ms) by malá CNN stála 3 ms
+- **Rychlost:** detekce ~37 ms na snímek zůstává; místo příznaků a kNN (~18 ms) by malá CNN stála 3 ms
   a MobileNetV3 na MPS 9 ms → ≥ 10 fps splní obě, MobileNetV3 na CPU (170 ms na snímek) ne.
 
 CNN klasické řešení na našich datech nepřekoná: potřebuje víc dat a je citlivější na světlo. Smysl by měla jako

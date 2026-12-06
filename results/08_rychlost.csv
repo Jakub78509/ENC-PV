@@ -1,8 +1,8 @@
 krok,zařízení,ms_na_snímek,ms_na_minci
-detekce (watershed + Hough),CPU,54.76,4.76
-klasika celkem (detekce + příznaky + kNN + pravidla),CPU,76.51,6.65
-výřezy pro CNN,CPU,2.56,0.22
-malá CNN (inference),CPU,3.23,0.28
-malá CNN (inference),MPS,2.26,0.2
-MobileNetV3 (inference),CPU,183.93,15.99
-MobileNetV3 (inference),MPS,8.73,0.76
+detekce (watershed + Hough),CPU,37.08,3.22
+klasika celkem (detekce + příznaky + kNN + pravidla),CPU,55.36,4.81
+výřezy pro CNN,CPU,2.46,0.21
+malá CNN (inference),CPU,3.06,0.27
+malá CNN (inference),MPS,2.13,0.18
+MobileNetV3 (inference),CPU,168.52,14.65
+MobileNetV3 (inference),MPS,7.95,0.69
