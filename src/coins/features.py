@@ -88,6 +88,8 @@ def diameter_px(coin, min_cut_px=10, min_coverage=0.45):
     """
     (_, _), (a, b), _ = cv2.fitEllipse(coin["contour"])
     d = min(a, b)
+    if coin.get("hough"):  # obrys z coins.clumps tvoří jen body skutečné hrany, ukrojený být nemůže
+        return d
     fit = arc_circle(coin["contour"])
     if fit is not None:
         _, _, r, _, coverage, depth_in = fit

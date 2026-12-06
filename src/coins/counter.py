@@ -22,7 +22,14 @@ DATASET_PX_PER_MM = 4.876
 TRAIN_SETS = ["samostatne", "mix", "dotyk"]
 FEATURES = ["prumer_mm", "S_stred"]
 WEIGHTS = (2, 1)  # průměr váží 2× víc než sytost (sytost se mění se světlem a kamerou)
-POLY_THR = 0.3  # 11. harmonická obrysu v %: 1 Kč ≤ 0,21, 2 Kč ≥ 0,34 (dataset + živé snímky)
+POLY_THR = 0.33  # 11. harmonická obrysu v % (dataset: 1 Kč ≤ 0,25, 2 Kč ≥ 0,35; v hromádce se překrývají)
+ROUND_THR = 0.2  # pod tím je obrys jistě kulatý
+POLY_Q = 1.8     # … a kolikrát převyšuje sousední harmonické (dotyk sousední mince zvedne všechny)
+
+
+def is_11gon(f):
+    """Jistě jedenáctiúhelník; mezi ROUND_THR a POLY_THR rozhoduje průměr (klasifikátor)."""
+    return f["h11"] > POLY_THR and f.get("q11", np.inf) > POLY_Q
 
 
 def _fit_circle(px, py):
@@ -32,7 +39,7 @@ def _fit_circle(px, py):
     return cx, cy, np.sqrt(sol[2] + cx**2 + cy**2)
 
 
-def polygon_strength(img_rgb, x, y, r, k=11, n=360):
+def polygon_strength(img_rgb, x, y, r, k=11, n=360, spectrum=False):
     """Jak moc je obrys mince k-úhelník (2 Kč má 11 hran, 1 Kč je kulatá); nezávisí na měřítku.
 
     Hrana se hledá na 360 paprscích ze středu; střed se jednou zpřesní kružnicí proloženou hranou
@@ -42,7 +49,7 @@ def polygon_strength(img_rgb, x, y, r, k=11, n=360):
     pad, ix, iy = int(r * 1.5), int(x), int(y)
     h, w = img_rgb.shape[:2]
     if r < 5 or ix - pad < 0 or iy - pad < 0 or ix + pad > w or iy + pad > h:
-        return np.nan
+        return np.full(n // 2 + 1, np.nan) if spectrum else np.nan
     v = cv2.cvtColor(img_rgb[iy - pad:iy + pad, ix - pad:ix + pad], cv2.COLOR_RGB2HSV)[..., 2].astype(np.float32)
     v = cv2.GaussianBlur(v, (0, 0), 1.0)
     th = np.linspace(0, 2 * np.pi, n, endpoint=False)
@@ -61,10 +68,11 @@ def polygon_strength(img_rgb, x, y, r, k=11, n=360):
     if bad.mean() < 0.4 and bad.any():
         idx = np.arange(n)
         e[bad] = np.interp(idx[bad], idx[~bad], e[~bad], period=n)
-    return float(np.abs(np.fft.rfft(e - e.mean()))[k] / n * 2 * 100)
+    F = np.abs(np.fft.rfft(e - e.mean())) / n * 2 * 100
+    return F if spectrum else float(F[k])
 
 
-EXTRA = ["h11", "H_stred", "H_okraj", "h13"]
+EXTRA = ["h11", "H_stred", "H_okraj", "h13", "q11"]
 
 
 def detect_coins_bg(img_rgb):
@@ -88,11 +96,11 @@ def shape_fix(value, f):
     """
     d, h11, dh = f["prumer_mm"], f["h11"], f["H_stred"] - f["H_okraj"]
     if not np.isnan(h11):
-        if value == 1 and h11 > POLY_THR:
+        if value == 1 and is_11gon(f):
             return 2
-        if value == 5 and d < 22.2 and h11 > POLY_THR:
+        if value == 5 and d < 22.2 and is_11gon(f):
             return 2
-        if value == 2 and h11 <= POLY_THR and d < 21.0:
+        if value == 2 and h11 < ROUND_THR and d < 21.0:
             return 1
     h13 = f.get("h13", np.nan)
     if value in (10, 50) and f["S_stred"] >= 80 and h13 > 0.25:
@@ -114,7 +122,7 @@ def material_check(row, value, tol_mm=1.6):
     Prahy jsou ověřené na datasetu (žádná vyřazená mince) a na snímcích z iPhonu.
     """
     out = []
-    if value == 2 and row.get("h11", 0) > POLY_THR:
+    if value == 2 and "h11" in row and is_11gon(row):
         tol_mm = 2.0
     if abs(row["prumer_mm"] - COIN_DIAMETERS_MM[value]) > tol_mm:
         out.append("průměr")
@@ -176,7 +184,7 @@ def anchor_values(X):
     nom = np.full(len(X), np.nan)
     for i, (_, f) in enumerate(X.iterrows()):
         dh = f["H_stred"] - f["H_okraj"]
-        if f["S_stred"] < 80 and f["h11"] > 0.4:
+        if f["S_stred"] < 80 and f["h11"] > 0.4 and f["q11"] > POLY_Q:
             nom[i] = COIN_DIAMETERS_MM[2]
         elif f["S_stred"] >= 80 and f["H_stred"] < 17.5 and f["H_okraj"] < 17.5:
             nom[i] = COIN_DIAMETERS_MM[10]
@@ -298,10 +306,10 @@ class CoinCounter:
         X = X[is_coin]
         if not coins:
             return []
-        X = X.assign(h11=[polygon_strength(small, c["x"], c["y"], d * DATASET_PX_PER_MM / 2)
-                          for c, d in zip(coins, X["prumer_mm"].values)])
-        X = X.assign(h13=[polygon_strength(small, c["x"], c["y"], d * DATASET_PX_PER_MM / 2, k=13) if sat >= 80 else 0.0
-                          for c, d, sat in zip(coins, X["prumer_mm"].values, X["S_stred"].values)])
+        F = np.array([polygon_strength(small, c["x"], c["y"], d * DATASET_PX_PER_MM / 2, spectrum=True)
+                      for c, d in zip(coins, X["prumer_mm"].values)])
+        X = X.assign(h11=F[:, 11], h13=np.where(X["S_stred"].values >= 80, F[:, 13], 0.0),
+                     q11=F[:, 11] / (np.median(F[:, [8, 9, 10, 12, 13, 14]], axis=1) + 0.02))
         xy = np.array([[c["x"], c["y"]] for c in coins]) / max(small.shape[:2])
         measured = X["prumer_mm"].values.copy()
         ratio = anchor_scale(xy, measured, anchor_values(X))

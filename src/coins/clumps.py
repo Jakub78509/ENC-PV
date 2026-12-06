@@ -52,14 +52,6 @@ def blocked_rays(x, y, r, others, n=N_RAYS):
             b |= np.abs((th - a + np.pi) % (2*np.pi) - np.pi) < half
     return b
 
-def _ring_score(gx, gy, x, y, r, n=120):
-    th = np.linspace(0, 2*np.pi, n, endpoint=False)
-    px = np.clip((x + r*np.cos(th)).astype(int), 0, gx.shape[1]-1)
-    py = np.clip((y + r*np.sin(th)).astype(int), 0, gx.shape[0]-1)
-    radial = -(gx[py, px]*np.cos(th) + gy[py, px]*np.sin(th))
-    return float(np.mean(radial > 8))
-
-
 def _residual_coins(vf, filled, acc):
     """Místa hromádky, která žádná přijatá kružnice nepokrývá: mince, kterou Hough netrefil.
     Kružnici dohledáme mřížkou středů a poloměrů podle podílu bodů s hranou směrem ven."""
@@ -71,24 +63,27 @@ def _residual_coins(vf, filled, acc):
     n, lab, st, cen = cv2.connectedComponentsWithStats(res)
     gx = cv2.Sobel(vf, cv2.CV_32F, 1, 0, ksize=3) / 4
     gy = cv2.Sobel(vf, cv2.CV_32F, 0, 1, ksize=3) / 4
+    th = np.linspace(0, 2*np.pi, 120, endpoint=False)
+    grid = np.array([(dx, dy, r) for dx in range(-15, 16, 3) for dy in range(-15, 16, 3)
+                     for r in range(R_MIN, R_MAX+1, 2)], np.float32)
     found = []
     for i in range(1, n):
         if st[i, cv2.CC_STAT_AREA] < 0.5*np.pi*R_MIN**2:
             continue
-        cx, cy = cen[i]; best = (0, None)
-        for dx in range(-15, 16, 3):
-            for dy in range(-15, 16, 3):
-                for r in range(R_MIN, R_MAX+1, 2):
-                    x, y = cx+dx, cy+dy
-                    if any(np.hypot(x-a["x"], y-a["y"]) < 0.85*(r+a["r"]) for a in acc + found):
-                        continue
-                    sc = _ring_score(gx, gy, x, y, r)
-                    if sc > best[0]:
-                        best = (sc, (x, y, r))
-        if best[1] is not None and best[0] >= 0.5:
-            x, y, r = best[1]
-            rr, pts, sup = edge_radius(vf, x, y, r)
-            found.append(dict(x=x, y=y, r=rr, sup=sup))
+        x, y, r = cen[i][0] + grid[:, 0], cen[i][1] + grid[:, 1], grid[:, 2]
+        free = np.ones(len(grid), bool)
+        for a in acc + found:
+            free &= np.hypot(x - a["x"], y - a["y"]) >= 0.85*(r + a["r"])
+        if not free.any():
+            continue
+        px = np.clip((x[:, None] + r[:, None]*np.cos(th)).astype(int), 0, gx.shape[1]-1)
+        py = np.clip((y[:, None] + r[:, None]*np.sin(th)).astype(int), 0, gx.shape[0]-1)
+        radial = -(gx[py, px]*np.cos(th) + gy[py, px]*np.sin(th))
+        score = np.where(free, (radial > 8).mean(axis=1), 0)
+        j = int(np.argmax(score))
+        if score[j] >= 0.5:
+            rr, pts, sup = edge_radius(vf, float(x[j]), float(y[j]), float(r[j]))
+            found.append(dict(x=float(x[j]), y=float(y[j]), r=rr, sup=sup))
     return found
 
 
@@ -101,16 +96,18 @@ def resolve_clump(img_rgb, comp_mask, bbox):
     filled = np.zeros_like(m)
     cnts, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     cv2.drawContours(filled, cnts, -1, 1, -1)
-    near = cv2.dilate(filled, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2*R_MIN+1, 2*R_MIN+1)))
+    near = (cv2.distanceTransform(1 - filled, cv2.DIST_L2, 5) <= R_MIN).astype(np.uint8)
     circles = cv2.HoughCircles(vb, cv2.HOUGH_GRADIENT, dp=1, minDist=2*R_MIN*0.8, param1=80, param2=22,
                                minRadius=R_MIN, maxRadius=R_MAX)
     if circles is None: return []
     vf = vb.astype(np.float32); cand = []
     for cx, cy, r in circles[0]:
-        if not (0 <= int(cy) < m.shape[0] and 0 <= int(cx) < m.shape[1]) or not near[int(cy), int(cx)]: continue
+        if not (0 <= int(cy) < m.shape[0] and 0 <= int(cx) < m.shape[1]): continue
+        rr, pts, sup = edge_radius(vf, cx, cy, r)
+        # tmavá lesklá mince v masce chybí; když leží mimo obrys hromádky, bereme ji jen s velmi jasnou hranou
+        if not near[int(cy), int(cx)] and sup < 0.8: continue
         disk = np.zeros_like(m); cv2.circle(disk, (int(cx), int(cy)), int(r*0.9), 1, -1)
         fill = (filled[disk > 0] > 0).mean()
-        rr, pts, sup = edge_radius(vf, cx, cy, r)
         if fill < 0.9 and sup < 0.6: continue
         cand.append(dict(x=cx, y=cy, r=rr, sup=sup))
     cand.sort(key=lambda c: -c["sup"])

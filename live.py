@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 import cv2
+import numpy as np
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "src"))
@@ -99,6 +100,40 @@ def draw(frame_bgr, coins, stab, fps, px_per_mm, rejected=()):
     cv2.putText(frame_bgr, info, (20, frame_bgr.shape[0] - 20), cv2.FONT_HERSHEY_SIMPLEX, 0.7, WHITE, 2)
 
 
+class SceneCache:
+    """Když se scéna od posledního plného zpracování nezměnila, vrátí se minule nalezené mince.
+
+    Mince na stole se většinu času nehýbou; plné zpracování (hlavně dělení hromádek) trvá
+    u velké hromádky přes 200 ms, porovnání zmenšených snímků necelou milisekundu. Porovnává se
+    s posledním zpracovaným snímkem, takže i pomalá změna se časem projeví. Jednou za max_age
+    snímků se pro jistotu zpracuje celý snímek znovu.
+    """
+
+    def __init__(self, diff_thr=12, changed=0.002, max_age=30):
+        self.diff_thr, self.changed, self.max_age = diff_thr, changed, max_age
+        self.reset()
+
+    def reset(self):
+        self.sig, self.coins, self.rejected, self.age = None, None, [], 0
+
+    @staticmethod
+    def signature(frame_bgr):
+        small = cv2.resize(frame_bgr, (160, 90), interpolation=cv2.INTER_AREA)
+        return cv2.GaussianBlur(cv2.cvtColor(small, cv2.COLOR_BGR2GRAY), (3, 3), 0).astype(np.int16)
+
+    def get(self, frame_bgr):
+        sig = self.signature(frame_bgr)
+        self.age += 1
+        if (self.sig is None or self.age >= self.max_age
+                or np.mean(np.abs(sig - self.sig) > self.diff_thr) > self.changed):
+            self._pending = sig
+            return None
+        return self.coins
+
+    def put(self, coins, rejected):
+        self.sig, self.coins, self.rejected, self.age = self._pending, coins, rejected, 0
+
+
 def main():
     args = parse_args()
     if args.list:
@@ -107,6 +142,7 @@ def main():
 
     counter = CoinCounter(ROOT / "results" / "05_priznaky.csv", load_calibration(args.calibration), auto_scale=True)
     stab = Stabilizer(classify=counter.classify)
+    cache = SceneCache()
     cap = open_source(args)
     is_camera = args.source.isdigit()
     writer, fps, frame_no = None, 0.0, 0
@@ -134,11 +170,16 @@ def main():
             raw_bgr = frame_bgr.copy()
             t0 = time.perf_counter()
             frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-            try:
-                coins = counter.process(frame_rgb)
-            except cv2.error as e:  # jeden vadný snímek nesmí shodit celý živý režim
-                print(f"snímek {frame_no} přeskočen: {str(e).strip().splitlines()[-1]}")
-                coins = []
+            coins = cache.get(frame_bgr)
+            if coins is None:
+                try:
+                    coins = counter.process(frame_rgb)
+                except cv2.error as e:  # jeden vadný snímek nesmí shodit celý živý režim
+                    print(f"snímek {frame_no} přeskočen: {str(e).strip().splitlines()[-1]}")
+                    coins, counter.rejected = [], []
+                cache.put(coins, counter.rejected)
+            else:
+                counter.rejected = cache.rejected
             stable = stab.update(frame_rgb, coins)
             dt = max(time.perf_counter() - t0, 1e-3)
             fps = 0.9 * fps + 0.1 / dt if fps else 1 / dt
@@ -173,6 +214,7 @@ def main():
                 if px:
                     save_calibration(args.calibration, px)
                     stab = Stabilizer(classify=counter.classify)
+                    cache.reset()
                     print(f"kalibrace: {px:.3f} px/mm uložena do {args.calibration}")
                 else:
                     print("kalibrace: na podložce je málo mincí (aspoň 4, ideálně různé hodnoty)")
