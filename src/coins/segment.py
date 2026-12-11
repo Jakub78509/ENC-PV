@@ -2,7 +2,7 @@ import cv2
 import numpy as np
 from coins.preprocess import preprocess
 
-
+# černé tečky mezi mincemi
 def fill_small_holes(mask, max_area=800):
     n, labels, stats, _ = cv2.connectedComponentsWithStats(cv2.bitwise_not(mask), connectivity=4)
     small = [i for i in range(1, n) if stats[i, cv2.CC_STAT_AREA] < max_area]
@@ -10,7 +10,7 @@ def fill_small_holes(mask, max_area=800):
     out[np.isin(labels, small)] = 255
     return out
 
-
+# rozdělení mincí když jsou na sebe nalepené waterShed
 def split_touching(img_rgb, mask, peak_size=21, min_peak=0.4, min_peak_px=None, protect_mask=False):
     dist = cv2.distanceTransform(mask, cv2.DIST_L2, 5)
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (peak_size, peak_size))
@@ -27,15 +27,14 @@ def split_touching(img_rgb, mask, peak_size=21, min_peak=0.4, min_peak_px=None, 
         img_bgr = np.where((mask > 0)[..., None], img_bgr, far)
     return cv2.watershed(img_bgr, markers)
 
-
+# jak je moc obrys kulaty
 def circularity(contour):
     area = cv2.contourArea(contour)
     perimeter = cv2.arcLength(contour, True)
     return 4 * np.pi * area / perimeter ** 2 if perimeter > 0 else 0
 
-
+# jeden obrys jeden coin
 def _coin_from_contour(c, min_area, min_circularity, hull=False):
-    # hull=True: měří se na konvexním obalu, aby prošla i „ukousnutá“ mince
     if hull:
         c = cv2.convexHull(c)
     area = cv2.contourArea(c)
@@ -61,11 +60,7 @@ def find_coins(mask, labels=None, min_area=2000, min_circularity=0.7, hull=False
     coins.sort(key=lambda coin: (coin["y"], coin["x"]))
     return coins
 
-
-# --- Dataset z 14. 11.: šedá podložka, pravítko nahoře, snímky 1428×1071 px ---
-
 def ruler_bottom(img_rgb, min_fraction=0.3, margin=10):
-    """Spodní řádek červeného pravítka (vše nad ním se ignoruje), 0 pokud pravítko chybí."""
     hsv = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2HSV)
     red = ((hsv[..., 0] < 12) | (hsv[..., 0] > 165)) & (hsv[..., 1] > 60)
     rows = np.where(red.mean(axis=1) > min_fraction)[0]
@@ -74,7 +69,6 @@ def ruler_bottom(img_rgb, min_fraction=0.3, margin=10):
 
 
 def background_diff(v, scale=4, ksize=75):
-    """|V − pozadí|, pozadí = mediánový filtr větší než mince; najde i mince tmavší než podložka."""
     small = cv2.resize(v, None, fx=1 / scale, fy=1 / scale, interpolation=cv2.INTER_AREA)
     bg = cv2.resize(cv2.medianBlur(small, ksize), (v.shape[1], v.shape[0]))
     diff = np.abs(v.astype(np.float32) - bg.astype(np.float32))
@@ -91,7 +85,6 @@ def segment_bg(img_rgb, thr=50, ksize=7):
 
 
 def remove_border_blobs(mask):
-    """Vyhodí objekty, které se dotýkají okraje snímku (ruka, mince napůl mimo záběr)."""
     n, labels = cv2.connectedComponents(mask)
     border = np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]]))
     out = mask.copy()
@@ -100,7 +93,6 @@ def remove_border_blobs(mask):
 
 
 def _plausible_coin(mask, coin, d_px, min_circularity=0.85, min_fill=0.9):
-    """Přísnější kontrola zachráněné mince: průměr, kruhovitost a vyplnění (odlesk má díry)."""
     if not d_px[0] <= min(cv2.fitEllipse(coin["contour"])[1]) <= d_px[1]:
         return False
     hull = np.zeros(mask.shape, np.uint8)
@@ -110,14 +102,10 @@ def _plausible_coin(mask, coin, d_px, min_circularity=0.85, min_fill=0.9):
 
 
 def detect_coins_bg(img_rgb, thr=50, min_peak_px=20, min_coverage=0.7, rescue_d_px=(93, 144)):
-    # min_peak_px = 20: zhruba 0,4 × poloměr 1 Kč
-    # rescue_d_px: průměr zachráněné mince 19–29,5 mm při 4,876 px/mm
     mask = remove_border_blobs(segment_bg(img_rgb, thr))
     params = dict(min_area=5000, min_circularity=0.75, hull=True)
     coins = find_coins(mask, split_touching(img_rgb, mask, min_peak_px=min_peak_px), **params)
 
-    # záchrana rozpadlých mincí: objekt pokrytý mincemi méně než z min_coverage zpracujeme znovu
-    # s protect_mask
     n, comp, stats, _ = cv2.connectedComponentsWithStats(mask)
     covered = np.zeros(n)
     for c in coins:
@@ -129,7 +117,6 @@ def detect_coins_bg(img_rgb, thr=50, min_peak_px=20, min_coverage=0.7, rescue_d_
     redo = np.isin(comp, bad).astype(np.uint8) * 255
     rescued = find_coins(redo, split_touching(img_rgb, redo, min_peak_px=min_peak_px, protect_mask=True), **params)
     rescued = [c for c in rescued if _plausible_coin(redo, c, rescue_d_px)]
-    # převezme se jen objekt, kde záchrana našla víc mincí
     old_n = np.bincount([comp[int(c["y"]), int(c["x"])] for c in coins], minlength=n)
     new_n = np.bincount([comp[int(c["y"]), int(c["x"])] for c in rescued], minlength=n)
     use = {i for i in bad if new_n[i] > old_n[i]}

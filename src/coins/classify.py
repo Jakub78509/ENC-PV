@@ -1,10 +1,6 @@
-"""Klasifikátor podle nejbližšího souseda se skóre pro každou třídu."""
-
 import numpy as np
 
-
 class NearestNeighborScores:
-    """Skóre třídy = −vzdálenost k nejbližším trénovacím vzorkům té třídy (standardizované příznaky)."""
 
     def __init__(self, k=1, weights=None):
         # weights: váha příznaků po standardizaci, např. (2, 1)
@@ -24,7 +20,6 @@ class NearestNeighborScores:
         return self
 
     def distances(self, X):
-        """Matice (n_vzorků × n_tříd): průměr k nejmenších vzdáleností do každé třídy."""
         Z = (np.asarray(X, dtype=float) - self.mean_) / self.std_
         out = np.empty((len(Z), len(self.classes_)))
         for j, c in enumerate(self.classes_):

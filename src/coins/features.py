@@ -1,11 +1,8 @@
-"""Příznaky jednotlivých mincí: průměr v mm a barva uprostřed a na okraji."""
-
 import cv2
 import numpy as np
 import pandas as pd
 
 FEATURES = ["prumer_mm", "S_stred", "H_stred", "S_okraj", "H_okraj"]
-
 
 def _ring_mask(shape, x, y, r, inner, outer):
     mask = np.zeros(shape, np.uint8)
@@ -16,7 +13,6 @@ def _ring_mask(shape, x, y, r, inner, outer):
 
 
 def _dense_outline(contour):
-    """Body obrysu po jednom pixelu."""
     x, y, w, h = cv2.boundingRect(contour)
     canvas = np.zeros((h + 2, w + 2), np.uint8)
     cv2.drawContours(canvas, [contour - [x - 1, y - 1]], -1, 255, -1)
@@ -32,10 +28,6 @@ def _circle_lsq(p):
 
 
 def arc_circle(contour, tol=2.0, iters=80, seed=0):
-    """Kružnice proložená zachovalou částí obrysu (RANSAC).
-
-    Vrací (cx, cy, r, podíl bodů na kružnici, pokrytý úhel 0–1, největší zanoření obrysu dovnitř v px).
-    """
     p = _dense_outline(contour)
     if len(p) < 10:
         return None
@@ -63,11 +55,6 @@ def arc_circle(contour, tol=2.0, iters=80, seed=0):
 
 
 def diameter_px(coin, min_cut_px=10, min_coverage=0.45):
-    """Průměr = menší osa elipsy proložené obrysem (méně citlivá na výběžky než opsaná kružnice).
-
-    U ukrojené mince (stín nebo odlesk splyne s podložkou) se bere kružnice proložená
-    zachovalým obloukem, pokud obrys zajde dovnitř aspoň o min_cut_px.
-    """
     (_, _), (a, b), _ = cv2.fitEllipse(coin["contour"])
     d = min(a, b)
     if coin.get("hough"):  # obrys z clumps jsou jen body hrany, ukrojený být nemůže
@@ -81,7 +68,6 @@ def diameter_px(coin, min_cut_px=10, min_coverage=0.45):
 
 
 def frame_features(img_rgb, coins, px_per_mm):
-    """Stejné příznaky jako coin_features (a jas středu), rychleji pro živý obraz."""
     hsv = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2HSV)
     h, w = hsv.shape[:2]
     rows = []

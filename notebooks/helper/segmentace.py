@@ -1,4 +1,4 @@
-"""Původní segmentace prahováním (notebook 03), živý režim používá coins.segment.detect_coins_bg."""
+"""Původní segmentace prahováním (notebook 03), živý režim používá něco jiného"""
 
 import cv2
 import numpy as np

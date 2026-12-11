@@ -1,5 +1,3 @@
-"""Rozdělení hromádek mincí, které watershed nerozdělí (Houghova transformace)."""
-
 import cv2, numpy as np
 from coins import segment as _seg
 from coins.segment import remove_border_blobs
@@ -9,7 +7,6 @@ _last = {}
 
 
 def segment_bg(img_rgb, *args, **kwargs):
-    """segment_bg s pamětí na poslední snímek, ať se nepočítá dvakrát."""
     key = (img_rgb.shape, hash(img_rgb[::17, ::17].tobytes()), args, tuple(sorted(kwargs.items())))
     if _last.get("key") != key:
         _last["key"], _last["mask"] = key, _raw_segment_bg(img_rgb, *args, **kwargs)
@@ -30,7 +27,6 @@ def _rays(v, x, y, r0, r1, n=N_RAYS):
     return th, rs, prof
 
 def edge_radius(v, x, y, r, blocked=None):
-    """(poloměr, body hrany, podíl paprsků s hranou) kolem odhadu r."""
     th, rs, prof = _rays(v, x, y, 0.8*r, 1.2*r)
     g = prof[:, :-2] - prof[:, 2:]
     k = np.argmax(g, axis=1); strength = g[np.arange(len(k)), k]
@@ -53,7 +49,6 @@ def blocked_rays(x, y, r, others, n=N_RAYS):
     return b
 
 def _residual_coins(vf, filled, acc):
-    """Dohledání mincí v nepokrytých místech hromádky, které Hough netrefil."""
     cover = np.zeros_like(filled)
     for a in acc:
         cv2.circle(cover, (int(a["x"]), int(a["y"])), int(a["r"]*1.03), 1, -1)
@@ -103,7 +98,6 @@ def resolve_clump(img_rgb, comp_mask, bbox):
     for cx, cy, r in circles[0]:
         if not (0 <= int(cy) < m.shape[0] and 0 <= int(cx) < m.shape[1]): continue
         rr, pts, sup = edge_radius(vf, cx, cy, r)
-        # tmavá mince v masce chybí, mimo hromádku ji bereme jen s jasnou hranou
         if not near[int(cy), int(cx)] and sup < 0.8: continue
         disk = np.zeros_like(m); cv2.circle(disk, (int(cx), int(cy)), int(r*0.9), 1, -1)
         fill = (filled[disk > 0] > 0).mean()
@@ -137,7 +131,6 @@ def resolve_clump(img_rgb, comp_mask, bbox):
     return out
 
 def _border_chains(img_rgb, full, mask, coins, single):
-    """Celé mince z řetězu, který se dotýká okraje snímku (remove_border_blobs by ho zahodil celý)."""
     h, w = full.shape
     rest = ((full > 0) & (mask == 0)).astype(np.uint8)
     n, comp, st, _ = cv2.connectedComponentsWithStats(rest)
@@ -166,7 +159,9 @@ def detect_with_clumps(img_rgb, base_detect, max_d_mm=29.5, px_mm=4.876, min_cov
             i = int(np.bincount(lab).argmax()) if len(lab) else 0
         idx.append(i)
         cov[i] += np.pi*c["r"]**2
-        if 2*c["r"]/px_mm > max_d_mm: big[i] = True
+        # waterShred detekoval minci která je větší jak 29mm což taková česká mince neexistuje
+        if 2*c["r"]/px_mm > max_d_mm:
+            big[i] = True
     single = np.pi*R_MIN**2
     redo = [i for i in range(1, n) if stats[i, cv2.CC_STAT_AREA] > 1.6*single and (big[i] or cov[i] < min_cov*stats[i, cv2.CC_STAT_AREA])]
     out = [c for c, i in zip(coins, idx) if i not in redo]

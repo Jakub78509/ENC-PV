@@ -1,11 +1,5 @@
-"""Celý řetězec pro jeden snímek: detekce → příznaky → hodnota mince.
-
-Parametry jsou naladěné na měřítko datasetu (4,876 px/mm), snímek se proto nejdřív přeškáluje.
-"""
-
 import json
 from pathlib import Path
-
 import cv2
 import numpy as np
 import pandas as pd
@@ -26,7 +20,6 @@ POLY_Q = 1.8     # poměr 11. harmonické k sousedním, dotyk s mincí zvedne v�
 
 
 def is_11gon(f):
-    """Jistě 11hranná (2 Kč); mezi ROUND_THR a POLY_THR rozhoduje průměr."""
     return f["h11"] > POLY_THR and f.get("q11", np.inf) > POLY_Q
 
 
@@ -38,10 +31,6 @@ def _fit_circle(px, py):
 
 
 def polygon_strength(img_rgb, x, y, r, k=11, n=360, spectrum=False):
-    """Amplituda k-té harmonické poloměru obrysu v % (jak moc je mince k-úhelník).
-
-    Hrana se hledá na paprscích ze středu, odchylky > 4,5 % (dotyk se sousední mincí) se interpolují.
-    """
     pad, ix, iy = int(r * 1.5), int(x), int(y)
     h, w = img_rgb.shape[:2]
     if r < 5 or ix - pad < 0 or iy - pad < 0 or ix + pad > w or iy + pad > h:
@@ -72,7 +61,6 @@ EXTRA = ["h11", "H_stred", "H_okraj", "h13", "q11"]
 
 
 def detect_coins_bg(img_rgb):
-    """Detekce včetně hromádek; dvě detekce se středy blíž než 0,35 × poloměr jsou tatáž mince."""
     kept = []
     for c in sorted(detect_with_clumps(img_rgb, _detect_coins_bg), key=lambda c: -c["r"]):
         if len(c["contour"]) < 5:  # fitEllipse potřebuje aspoň 5 bodů
@@ -84,10 +72,6 @@ def detect_coins_bg(img_rgb):
 
 
 def shape_fix(value, f):
-    """Oprava hodnoty podle tvaru a barvy, když průměr klame.
-
-    1 ↔ 2 Kč podle 11 hran, 20 Kč podle 13 hran, 20 ↔ 50 Kč podle měděného okraje 50 Kč.
-    """
     d, h11, dh = f["prumer_mm"], f["h11"], f["H_stred"] - f["H_okraj"]
     if not np.isnan(h11):
         if value == 1 and is_11gon(f):
@@ -107,10 +91,6 @@ def shape_fix(value, f):
 
 
 def material_check(row, value, tol_mm=1.6):
-    """Důvody, proč objekt nemůže být mincí dané hodnoty (průměr a materiál podle ČNB); prázdný = OK.
-
-    Takhle se vyřazují třeba eura: 50 centů má velikost 10 Kč, ale je zlatá.
-    """
     out = []
     if value == 2 and "h11" in row and is_11gon(row):
         tol_mm = 2.0
@@ -145,7 +125,6 @@ def save_calibration(path, px_per_mm):
 
 
 def perspective_ratio(xy, ratio, iters=3, tol=0.03, xy_out=None):
-    """Rovina poměru naměřený/skutečný průměr přes snímek (nakloněná kamera); None, když nejde proložit."""
     if len(ratio) < 5:
         return None
     A = np.column_stack([np.ones(len(xy)), xy])
@@ -165,7 +144,6 @@ def perspective_ratio(xy, ratio, iters=3, tol=0.03, xy_out=None):
 
 
 def anchor_values(X):
-    """Jmenovitý průměr mincí poznatelných bez měření (2 Kč tvarem, 10/20/50 Kč barvou), jinak NaN."""
     nom = np.full(len(X), np.nan)
     for i, (_, f) in enumerate(X.iterrows()):
         dh = f["H_stred"] - f["H_okraj"]
@@ -182,7 +160,6 @@ def anchor_values(X):
 
 
 def anchor_scale(xy, measured, nom):
-    """Poměr naměřený/skutečný průměr podle kotevních mincí."""
     a = ~np.isnan(nom)
     if a.sum() < 3:
         return None
@@ -206,13 +183,11 @@ class CoinCounter:
         self.check_material = check_material
 
     def scale_for(self, frame):
-        """Faktor přeškálování snímku na měřítko datasetu."""
         if self.px_per_mm:
             return DATASET_PX_PER_MM / self.px_per_mm
         return 1428 / frame.shape[1]
 
     def calibrate(self, frame_rgb, value):
-        """Kalibrace ze snímku, kde jsou jen mince jedné známé hodnoty."""
         s = self.scale_for(frame_rgb)
         coins = detect_coins_bg(cv2.resize(frame_rgb, None, fx=s, fy=s, interpolation=cv2.INTER_AREA))
         if not coins:
@@ -222,11 +197,6 @@ class CoinCounter:
         return self.px_per_mm
 
     def calibrate_auto(self, frame_rgb, min_coins=4, search=(2.5, 9.0, 0.005), guesses=np.arange(2.5, 9.01, 0.5)):
-        """Kalibrace z libovolné směsi mincí.
-
-        Hrubě: měřítko, při kterém se najde nejvíc mincí. Jemně: px/mm, při kterém mají mince
-        nejmenší vzdálenost k nejbližší třídě klasifikátoru. Nakonec doladění podle kotevních mincí.
-        """
         counts = []
         for g in guesses:
             s = DATASET_PX_PER_MM / g
@@ -265,10 +235,6 @@ class CoinCounter:
         return self.px_per_mm
 
     def process(self, frame_rgb):
-        """Mince v souřadnicích původního snímku s hodnotou a skóre; vyřazené objekty jsou v self.rejected.
-
-        Objekt se středem tmavším než podložka (prsten) není mince.
-        """
         self.rejected = []
         self._anchor_ratio = None
         s = self.scale_for(frame_rgb)
@@ -325,7 +291,6 @@ class CoinCounter:
         return np.array([shape_fix(int(v), row) for v, (_, row) in zip(values, X.iterrows())])
 
     def classify(self, features):
-        """Hodnota z vektoru příznaků FEATURES + EXTRA (zprůměrované příznaky stopy)."""
         value = int(self.model.predict(pd.DataFrame([features[:len(FEATURES)]], columns=FEATURES))[0])
         if len(features) < len(FEATURES + EXTRA):
             return value
