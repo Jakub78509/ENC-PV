@@ -41,7 +41,8 @@ počet falešných změn součtu a doba reakce.
 
 ```
 notebooks/    jednotlivé kroky řešení
-src/coins/    sdílené funkce (načítání, segmentace, příznaky, klasifikace, CNN)
+notebooks/helper/   funkce jen pro notebooky (načítání, původní segmentace, tabulky příznaků, evaluace, CNN)
+src/coins/    jen to, co používá živý režim (segmentace, Hough, příznaky, klasifikace, stabilizace)
 models/       natrénované váhy CNN (není v gitu, notebook 08 je natrénuje)
 data/dataset/ vlastní dataset zmenšený na 1428 px + anotace (v gitu)
 data/raw/     originály fotek v plném rozlišení (není v gitu, na Drive)

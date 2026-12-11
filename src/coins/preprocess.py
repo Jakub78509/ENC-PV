@@ -1,6 +1,6 @@
 import cv2
 
-# jasový kanál V z HSV
+# vezmi pouze V (druhá hodnota) a udělej GRAY
 def to_v(img_rgb):
     return cv2.cvtColor(img_rgb, cv2.COLOR_RGB2HSV)[:, :, 2]
 

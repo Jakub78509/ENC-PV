@@ -6,7 +6,7 @@ import pandas as pd
 import torch
 from torch import nn
 
-from coins.io import DATASET_DIR, load_rgb
+from helper.io import DATASET_DIR, load_rgb
 
 CLASSES = [1, 2, 5, 10, 20, 50]
 DATASET_PX_PER_MM = 4.876  # jako v counter.py
@@ -206,7 +206,7 @@ def classical_on_images(counter, meta, files, cnn_models=None):
 
     Vrací (mince, snímky): po mincích hodnoty a skóre kNN, po snímcích součty.
     """
-    from coins.features import match_to_truth
+    from helper.priznaky import match_to_truth
     coin_rows, img_rows = [], []
     for f in files:
         img = load_rgb(DATASET_DIR / f)

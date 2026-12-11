@@ -1,27 +1,16 @@
-"""Živé počítání mincí z kamery.
-
-    python live.py                      # kamera 0
-    python live.py --source 1           # jiná kamera (iPhone přes Continuity Camera bývá 0 nebo 1)
-    python live.py --list               # vypíše dostupné kamery
-    python live.py --source video.mov   # místo kamery video
-
-Klávesy: q konec, k kalibrace (z mincí na podložce, aspoň 4, ideálně různé hodnoty), s uloží snímek.
-"""
-
 import argparse
 import csv
 import signal
 import sys
 import time
 from pathlib import Path
-
 import cv2
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "src"))
-from coins.counter import CoinCounter, load_calibration, save_calibration  # noqa: E402
-from coins.stabilize import Stabilizer  # noqa: E402
+from coins.counter import CoinCounter, load_calibration, save_calibration
+from coins.stabilize import Stabilizer
 
 GREEN, YELLOW, WHITE, BLACK = (0, 200, 0), (0, 200, 255), (255, 255, 255), (0, 0, 0)
 
@@ -40,9 +29,8 @@ def parse_args():
     p.add_argument("--no-window", action="store_true", help="bez okna (zpracování videa)")
     return p.parse_args()
 
-
+# iphohe 30 snimku cca za 1s
 def read_frame(cap, is_camera, timeout=5.0):
-    """Další snímek; kamera (hlavně iPhone) se chvíli rozbíhá, proto čekáme až `timeout` s."""
     ok, frame = cap.read()
     if ok or not is_camera:
         return ok, frame
@@ -100,7 +88,6 @@ def draw(frame_bgr, coins, stab, fps, px_per_mm, rejected=()):
 
 
 class SceneCache:
-    """Mince z minula, dokud se scéna od posledního zpracování nezmění (nejvýš max_age snímků)."""
 
     def __init__(self, diff_thr=12, changed=0.002, max_age=30):
         self.diff_thr, self.changed, self.max_age = diff_thr, changed, max_age
@@ -199,7 +186,7 @@ def main():
             if key in (ord("q"), 27) or cv2.getWindowProperty(window, cv2.WND_PROP_VISIBLE) < 1:
                 break
             if key == ord("k"):
-                print("kalibruji (pár sekund)...")
+                print("kalibrauji")
                 if args.calib_value:
                     px = counter.calibrate(frame_rgb, args.calib_value)
                 else:

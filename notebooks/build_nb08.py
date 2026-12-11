@@ -28,12 +28,13 @@ import torch
 
 ROOT = Path.cwd().parent if Path.cwd().name == "notebooks" else Path.cwd()
 sys.path.insert(0, str(ROOT / "src"))
-from coins.io import DATASET_DIR, load_rgb
-from coins.cnn import (CLASSES, AUG_MM, AUG_PX, load_crops, split_images, subsample_train, augment, small_cnn,
-                       mobilenet, train, predict_proba, crop_coin, classical_on_images, get_device)
+sys.path.insert(0, str(ROOT / "notebooks"))
+from helper.io import DATASET_DIR, load_rgb
+from helper.cnn import (CLASSES, AUG_MM, AUG_PX, load_crops, split_images, subsample_train, augment, small_cnn,
+                        mobilenet, train, predict_proba, crop_coin, classical_on_images, get_device)
 from coins.counter import CoinCounter, DATASET_PX_PER_MM, FEATURES, WEIGHTS, detect_coins_bg
 from coins.classify import NearestNeighborScores
-from coins.evaluate import roc_per_class
+from helper.evaluate import roc_per_class
 
 PREPOCITAT = False
 RES, MODELS = ROOT / "results", ROOT / "models"

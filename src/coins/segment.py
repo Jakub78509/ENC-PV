@@ -1,16 +1,6 @@
 import cv2
 import numpy as np
-
 from coins.preprocess import preprocess
-
-
-def threshold_hysteresis(v):
-    _, high = cv2.threshold(v, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-    _, low = cv2.threshold(v, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_TRIANGLE)
-    _, labels = cv2.connectedComponents(low)
-    keep = np.unique(labels[high > 0])
-    keep = keep[keep > 0]
-    return np.isin(labels, keep).astype(np.uint8) * 255
 
 
 def fill_small_holes(mask, max_area=800):
@@ -21,20 +11,7 @@ def fill_small_holes(mask, max_area=800):
     return out
 
 
-def clean_mask(mask, ksize=5):
-    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (ksize, ksize))
-    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
-    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
-    return fill_small_holes(mask)
-
-
-def segment(v):
-    return clean_mask(threshold_hysteresis(v))
-
-
 def split_touching(img_rgb, mask, peak_size=21, min_peak=0.4, min_peak_px=None, protect_mask=False):
-    # min_peak_px: pevný práh vzdálenosti od okraje (relativní by velký objekt, třeba ruka, posunul)
-    # protect_mask: pozadí se nesmí rozlít dovnitř masky, jinak se mince na světlé podložce rozpadne
     dist = cv2.distanceTransform(mask, cv2.DIST_L2, 5)
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (peak_size, peak_size))
     threshold = min_peak_px if min_peak_px is not None else min_peak * dist.max()
@@ -83,11 +60,6 @@ def find_coins(mask, labels=None, min_area=2000, min_circularity=0.7, hull=False
     coins = [c for c in coins if c is not None]
     coins.sort(key=lambda coin: (coin["y"], coin["x"]))
     return coins
-
-
-def detect_coins(img_rgb):
-    mask = segment(preprocess(img_rgb))
-    return find_coins(mask, split_touching(img_rgb, mask))
 
 
 # --- Dataset z 14. 11.: šedá podložka, pravítko nahoře, snímky 1428×1071 px ---
@@ -167,12 +139,3 @@ def detect_coins_bg(img_rgb, thr=50, min_peak_px=20, min_coverage=0.7, rescue_d_
              + [c for c in rescued if comp[int(c["y"]), int(c["x"])] in use])
     coins.sort(key=lambda coin: (coin["y"], coin["x"]))
     return coins
-
-
-def draw_coins(img_rgb, coins, color=(0, 255, 0)):
-    vis = img_rgb.copy()
-    for i, coin in enumerate(coins):
-        center = (int(coin["x"]), int(coin["y"]))
-        cv2.circle(vis, center, int(coin["r"]), color, 3)
-        cv2.putText(vis, str(i), center, cv2.FONT_HERSHEY_SIMPLEX, 1.2, color, 3)
-    return vis
